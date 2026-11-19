@@ -71,6 +71,15 @@ export const SETTINGS = {
   analytics_cache_ttl: 60 * 60 * 1000, // 1 hour in milliseconds
 };
 
+// Shown first in the Ask the Data box. Each answers something the Analytics cards don't.
+export const ASK_DATA_SUGGESTED_QUESTIONS = [
+  'Which item categories were checked out the most this year?',
+  'Which buildings have had no checkouts in the last 30 days?',
+  'Which residents have not visited in the last 60 days, and when was their last visit?',
+  'What are the median and average number of items per checkout this year?',
+  'Which tracked appliances went to which residents this year?',
+];
+
 export const USER_ROLES = {
   ADMIN: 'admin',
   VOLUNTEER: 'volunteer',

@@ -14,7 +14,7 @@ import {
   InvocationContext,
 } from '@azure/functions';
 import { config } from 'dotenv';
-import { GoogleGenAI, Type } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
   getSchema,
   runQuery,
@@ -30,11 +30,7 @@ config({ path: resolve(process.cwd(), '.env') });
 
 // Tried in order. Google takes whole models offline with a 503 for stretches at a
 // time, and which one is down moves around, so one name alone is not dependable.
-const MODELS = [
-  'gemini-3.5-flash',
-  'gemini-3.6-flash',
-  'gemini-3.5-flash-lite',
-];
+const MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 const MODEL_ROUNDS = 2;
 const MODEL_RETRY_MS = 500;
 const MAX_QUESTION_LENGTH = 500;
@@ -147,6 +143,8 @@ Rules about the query:
 - One SELECT statement. No semicolons, no comments, no temp tables, no writes.
 - Always include TOP (${MAX_ROWS}).
 - Give every computed column a readable alias, because the alias becomes the column header.
+- When the answer is one or a few figures, return exactly one row. A window function
+  like PERCENTILE_CONT ... OVER () repeats on every row, so wrap it in SELECT DISTINCT.
 
 Pick a display:
 - "number" when the answer is a single figure. Return exactly one row and one column.
@@ -175,7 +173,8 @@ async function planQuery(
     systemInstruction: instructions(await getSchema(), seattleToday()),
     responseMimeType: 'application/json',
     responseSchema: RESPONSE_SCHEMA,
-    temperature: 0,
+    // Low thinking keeps answers to a few seconds instead of up to 30.
+    thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
   };
 
   let busy: unknown;
@@ -289,7 +288,7 @@ const askData = async (
 
 app.http('askData', {
   methods: ['POST'],
-  authLevel: 'anonymous',
+  authLevel: 'function',
   route: 'ask-data',
   handler: askData,
 });

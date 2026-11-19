@@ -25,7 +25,10 @@ import {
 } from '@ant-design/icons';
 import { useAskData } from '../../hooks/useAskData';
 import usePersistentState from '../../hooks/usePersistentState';
-import { SETTINGS } from '../../types/constants';
+import {
+  ASK_DATA_SUGGESTED_QUESTIONS,
+  SETTINGS,
+} from '../../types/constants';
 import { downloadCsv } from '../../utils/csvExport';
 import PanelCard from '../Analytics/PanelCard';
 import AskDataResult from './AskDataResult';
@@ -51,6 +54,13 @@ const AskDataCard: React.FC = () => {
   const { answer, isLoading, error, ask, reset } = useAskData();
 
   const toggle = () => setExpanded((open) => !open);
+
+  const isSuggested = (option: string) =>
+    ASK_DATA_SUGGESTED_QUESTIONS.includes(option);
+  const options = [
+    ...ASK_DATA_SUGGESTED_QUESTIONS,
+    ...recentQuestions.filter((recent) => !isSuggested(recent)),
+  ];
 
   const submit = (value = question) => {
     const trimmed = value.trim();
@@ -107,7 +117,11 @@ const AskDataCard: React.FC = () => {
                   size="small"
                   disabled={isLoading}
                   clearText="Clear question"
-                  options={recentQuestions}
+                  openOnFocus
+                  options={options}
+                  groupBy={(option) =>
+                    isSuggested(option) ? 'Suggested' : 'Recent'
+                  }
                   inputValue={question}
                   onInputChange={(_, value) => setQuestion(value)}
                   // On key up, not down: Enter first lets the Autocomplete put

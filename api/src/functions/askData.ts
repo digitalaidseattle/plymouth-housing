@@ -16,11 +16,13 @@ import {
 import { config } from 'dotenv';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import {
+  checkConnection,
   getSchema,
   runQuery,
   validateSql,
   MAX_ROWS,
   SqlRejected,
+  DatabaseAsleep,
 } from '../db.js';
 
 // Secrets live in the repo root .env, same as Vite and DAB. The host runs
@@ -233,6 +235,21 @@ const askData = async (
   const question = body.question?.trim() ?? '';
   const problem = questionProblem(question);
   if (problem) return fail(400, problem);
+
+  // Wake the database first, so a sleeping one costs no question and no Gemini call.
+  try {
+    await checkConnection();
+  } catch (error) {
+    if (error instanceof DatabaseAsleep) {
+      context.warn('Database not answering', error.cause);
+      return {
+        status: 503,
+        jsonBody: { error: 'The database is waking up.', waking: true },
+      };
+    }
+    context.error('AskData connection failed', error);
+    return fail(500, 'Ask the data is not configured.');
+  }
 
   const questionsUsed = countQuestion(userId);
   if (questionsUsed === null) {

@@ -42,7 +42,13 @@ const AskDataResult: React.FC<{ answer: AskDataAnswer }> = ({ answer }) => {
         >
           {title}
         </Typography>
-        <Typography variant="h1">{rows[0][0]}</Typography>
+        {rows[0][0] === '' ? (
+          <Typography sx={{ typography: 'body2', color: 'text.secondary' }}>
+            {EMPTY}
+          </Typography>
+        ) : (
+          <Typography variant="h1">{rows[0][0]}</Typography>
+        )}
       </Stack>
     );
   }

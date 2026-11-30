@@ -31,6 +31,16 @@ describe('AskDataResult', () => {
     expect(screen.getByText('42')).toBeInTheDocument();
   });
 
+  test('a number answer with a blank value shows the empty message', () => {
+    render(
+      <AskDataResult
+        answer={answer({ display: 'number', rows: [['']] })}
+      />,
+    );
+
+    expect(screen.getByText('No rows matched')).toBeInTheDocument();
+  });
+
   test('a bar answer renders one row per label', () => {
     render(
       <AskDataResult

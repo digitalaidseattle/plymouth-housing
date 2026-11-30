@@ -27,6 +27,7 @@ import {
   topItemsAdded,
 } from '../../utils/analyticsUtils';
 import { downloadCsv, downloadCsvSections } from '../../utils/csvExport';
+import { ENVIRONMENT } from '../../types/constants';
 
 interface AnalyticsProps {
   onError: (message: string) => void;
@@ -344,7 +345,8 @@ const Analytics: React.FC<AnalyticsProps> = ({ onError }) => {
         <LowStockTable rows={lowStockRows} checkedOutById={itemTotalsById} />
       )}
 
-      <AskDataCard />
+      {/* Hidden on prod until Ask the Data is set up there. */}
+      {ENVIRONMENT !== 'production' && <AskDataCard />}
     </Stack>
   );
 };

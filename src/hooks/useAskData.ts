@@ -11,6 +11,7 @@ import { askData } from '../services/askDataService';
 export function useAskData() {
   const [answer, setAnswer] = useState<AskDataAnswer | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+  const [isWaking, setIsWaking] = useState(false);
   const [error, setError] = useState('');
 
   const reset = () => {
@@ -22,7 +23,7 @@ export function useAskData() {
     setIsLoading(true);
     setError('');
     try {
-      setAnswer(await askData(question));
+      setAnswer(await askData(question, () => setIsWaking(true)));
     } catch (caught) {
       setAnswer(null);
       setError(
@@ -30,8 +31,9 @@ export function useAskData() {
       );
     } finally {
       setIsLoading(false);
+      setIsWaking(false);
     }
   };
 
-  return { answer, isLoading, error, ask, reset };
+  return { answer, isLoading, isWaking, error, ask, reset };
 }

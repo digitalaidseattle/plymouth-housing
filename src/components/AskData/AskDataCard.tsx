@@ -51,7 +51,7 @@ const AskDataCard: React.FC = () => {
     RECENT_QUESTIONS_KEY,
     [],
   );
-  const { answer, isLoading, error, ask, reset } = useAskData();
+  const { answer, isLoading, isWaking, error, ask, reset } = useAskData();
 
   const toggle = () => setExpanded((open) => !open);
 
@@ -163,6 +163,14 @@ const AskDataCard: React.FC = () => {
               <Alert severity="error" sx={{ whiteSpace: 'pre-wrap' }}>
                 {error}
               </Alert>
+            )}
+
+            {isWaking && (
+              <Typography
+                sx={{ typography: 'caption', color: 'text.secondary' }}
+              >
+                Waking up…
+              </Typography>
             )}
 
             {isLoading && <Skeleton variant="rounded" height={160} />}

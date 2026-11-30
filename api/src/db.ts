@@ -24,6 +24,7 @@ const ALLOWED_TABLES = [
 ];
 
 export class SqlRejected extends Error {}
+export class DatabaseAsleep extends Error {}
 
 type Cell = string | number;
 
@@ -48,12 +49,28 @@ function getPool(): Promise<sql.ConnectionPool> {
     return Promise.reject(new Error('No connection string is configured.'));
   }
 
-  const connecting = new sql.ConnectionPool(connectionString).connect();
+  const connecting: Promise<sql.ConnectionPool> = new sql.ConnectionPool(
+    connectionString,
+  )
+    .connect()
+    .catch((error) => {
+      if (pool === connecting) pool = null;
+      throw new DatabaseAsleep('The database is not answering.', {
+        cause: error,
+      });
+    });
   pool = connecting;
-  connecting.catch(() => {
-    if (pool === connecting) pool = null;
-  });
   return connecting;
+}
+
+// A real round trip on every call, so a database that pauses later is noticed.
+export async function checkConnection(): Promise<void> {
+  const pool = await getPool();
+  try {
+    await pool.request().query('SELECT 1');
+  } catch (error) {
+    throw new DatabaseAsleep('The database is not answering.', { cause: error });
+  }
 }
 
 // ─── Schema ───────────────────────────────────────────────────────────────────

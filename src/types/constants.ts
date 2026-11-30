@@ -56,6 +56,7 @@ export const SETTINGS = {
   itemsPerPage: 15,
   analyticsItemsPerPage: 10,
   askDataRecentQuestionsMax: 10,
+  askDataWaitMs: 60_000,
   rowsPerPageOptions: [10, 15, 25, 50, 100],
   checkout_item_limit: 10,
   api_fetch_limit_items: 10000,

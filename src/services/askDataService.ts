@@ -12,13 +12,12 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 // Not apiRequest: that retries 5xx twenty times for the SQL spin-up path and
 // unwraps DAB's { value } envelope, neither of which applies to a Function.
 // A dropped connection, a non-JSON 5xx or { waking: true } means something is
-// still waking up, so ask again until askDataWaitMs has passed.
+// still waking up, so ask again on the same schedule as the app's spin-up dialog.
 export async function askData(
   question: string,
-  onWaiting?: () => void,
+  onWaiting?: (attempt: number) => void,
 ): Promise<AskDataAnswer> {
-  const startedAt = Date.now();
-  for (;;) {
+  for (let attempt = 1; ; attempt++) {
     let response: Response | null = null;
     let body = null;
     try {
@@ -49,14 +48,14 @@ export async function askData(
       return body as AskDataAnswer;
     }
 
-    if (Date.now() - startedAt >= SETTINGS.askDataWaitMs) {
+    if (attempt >= SETTINGS.database_retry_attempts) {
       throw new Error(
         response
           ? (body?.error ?? 'Could not reach the assistant.')
           : 'Could not connect. Refresh the page and try again.',
       );
     }
-    onWaiting?.();
+    onWaiting?.(attempt);
     await wait(SETTINGS.database_retry_delay);
   }
 }

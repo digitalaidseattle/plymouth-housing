@@ -51,7 +51,7 @@ const AskDataCard: React.FC = () => {
     RECENT_QUESTIONS_KEY,
     [],
   );
-  const { answer, isLoading, isWaking, error, ask, reset } = useAskData();
+  const { answer, isLoading, wakeAttempt, error, ask, reset } = useAskData();
 
   const toggle = () => setExpanded((open) => !open);
 
@@ -165,11 +165,11 @@ const AskDataCard: React.FC = () => {
               </Alert>
             )}
 
-            {isWaking && (
+            {wakeAttempt > 0 && (
               <Typography
                 sx={{ typography: 'caption', color: 'text.secondary' }}
               >
-                Waking up…
+                {`Please wait while the database is starting... (Attempt ${wakeAttempt} of ${SETTINGS.database_retry_attempts})`}
               </Typography>
             )}
 

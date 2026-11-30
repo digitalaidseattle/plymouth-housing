@@ -37,7 +37,7 @@ describe('askData', () => {
     await vi.advanceTimersByTimeAsync(SETTINGS.database_retry_delay);
 
     expect(await result).toEqual(answer);
-    expect(onWaiting).toHaveBeenCalledTimes(1);
+    expect(onWaiting).toHaveBeenCalledWith(1);
   });
 
   test('retries when the server says it is waking', async () => {
@@ -61,15 +61,18 @@ describe('askData', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  test('gives up after 60 seconds', async () => {
+  test('gives up after the last attempt', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 
     const result = askData('q');
     const failed = expect(result).rejects.toThrow(
       'Could not connect. Refresh the page and try again.',
     );
-    await vi.advanceTimersByTimeAsync(SETTINGS.askDataWaitMs);
+    await vi.advanceTimersByTimeAsync(
+      SETTINGS.database_retry_delay * SETTINGS.database_retry_attempts,
+    );
     await failed;
+    expect(fetchMock).toHaveBeenCalledTimes(SETTINGS.database_retry_attempts);
   });
 
   test('rejects a 200 that is not an answer', async () => {

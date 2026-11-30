@@ -11,12 +11,12 @@ import AskDataCard from './AskDataCard';
 import { ASK_DATA_SUGGESTED_QUESTIONS } from '../../types/constants';
 
 const ask = vi.fn();
-let isWaking = false;
+let wakeAttempt = 0;
 vi.mock('../../hooks/useAskData', () => ({
   useAskData: () => ({
     answer: null,
-    isLoading: isWaking,
-    isWaking,
+    isLoading: wakeAttempt > 0,
+    wakeAttempt,
     error: null,
     ask,
     reset: vi.fn(),
@@ -25,7 +25,7 @@ vi.mock('../../hooks/useAskData', () => ({
 
 describe('AskDataCard', () => {
   afterEach(() => {
-    isWaking = false;
+    wakeAttempt = 0;
   });
 
   test('focus shows the suggestions, and picking one sends it', () => {
@@ -42,9 +42,13 @@ describe('AskDataCard', () => {
     expect(ask).toHaveBeenCalledWith(ASK_DATA_SUGGESTED_QUESTIONS[0]);
   });
 
-  test('shows Waking up… while the database wakes', () => {
-    isWaking = true;
+  test('shows the database starting note while it wakes', () => {
+    wakeAttempt = 3;
     render(<AskDataCard />);
-    expect(screen.getByText('Waking up…')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Please wait while the database is starting... (Attempt 3 of 20)',
+      ),
+    ).toBeInTheDocument();
   });
 });

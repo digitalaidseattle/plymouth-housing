@@ -244,7 +244,7 @@ const askData = async (
       context.warn('Database not answering', error.cause);
       return {
         status: 503,
-        jsonBody: { error: 'The database is waking up.', waking: true },
+        jsonBody: { error: 'The database is starting up. Try again in a moment.', waking: true },
       };
     }
     context.error('AskData connection failed', error);

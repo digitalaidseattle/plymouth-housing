@@ -12,14 +12,20 @@ import RankedBarChart from '../Analytics/RankedBarChart';
 const EMPTY = 'No rows matched';
 
 // The model proposes a display; a result shape that cannot carry it falls back to a table.
-const resolveDisplay = ({ display, columns, rows }: AskDataAnswer) => {
+const resolveDisplay = ({
+  display,
+  columns,
+  rows,
+  truncated,
+}: AskDataAnswer) => {
   if (display === 'number' && rows.length === 1 && columns.length === 1)
     return 'number';
   if (
     display === 'bar' &&
-    columns.length >= 2 &&
+    !truncated &&
+    columns.length === 2 &&
     rows.length > 0 &&
-    rows.every((row) => typeof row[1] === 'number')
+    rows.every((row) => typeof row[1] === 'number' && row[1] >= 0)
   )
     return 'bar';
   return 'table';

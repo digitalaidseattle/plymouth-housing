@@ -100,6 +100,15 @@ powershell -ExecutionPolicy Bypass -File .\database\bootstrap_db.ps1 -SeedDemoDa
 sqlcmd -S "localhost,1433" -U analytics_reader -P "$env:ASK_DATA_PASSWORD" -d Inventory -C -Q "SELECT COUNT(*) FROM Residents;"
 ```
 
+**macOS Docker or WSL:** in `pwsh`, use your SQL login instead of the first line, and run the
+script with `pwsh`:
+
+```powershell
+$env:DATABASE_CONNECTION_STRING = 'Server=localhost,1433;Database=Inventory;User Id=sa;Password=<your sa password>;TrustServerCertificate=True;'
+$env:ASK_DATA_PASSWORD = 'AskData-Local-ReadOn1yUser'
+pwsh -File ./database/bootstrap_db.ps1 -SeedDemoData -CreateAnalyticsUser
+```
+
 **Works when:** the last command prints a number.
 `Login failed for user 'analytics_reader'` means step 3 didn't take, or the password differs.
 

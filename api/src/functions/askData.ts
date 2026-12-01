@@ -36,7 +36,7 @@ const MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 const MODEL_ROUNDS = 2;
 const MODEL_RETRY_MS = 500;
 const MAX_QUESTION_LENGTH = 500;
-const RATE_LIMIT = 40; // 40 questions per hour
+const RATE_LIMIT = 40;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
 
 interface AskDataRequest {
@@ -137,35 +137,38 @@ Rules about the data:
   convert before comparing a date:
   transaction_date AT TIME ZONE 'UTC' AT TIME ZONE 'Pacific Standard Time'.
   That handles daylight saving on its own. Without it an evening checkout counts as the
-  next day. The same goes for Users.last_signed_in and Users.created_at.
+  next day.
+- When you return a day, week or month, CAST the converted value AS date. When you return
+  a time, return the column as stored, in UTC. The app shows it in Seattle time.
 - Today is ${today} in Seattle. Turn phrases like "this week" into explicit dates. A week
   is the last 7 days including today unless the question says otherwise.
 
 Rules about the query:
 - One SELECT statement. No semicolons, no comments, no temp tables, no writes.
-- Always include TOP (${MAX_ROWS}).
+- Always include TOP (${MAX_ROWS + 1}).
 - Give every computed column a readable alias, because the alias becomes the column header.
 - When the answer is one or a few figures, return exactly one row. A window function
   like PERCENTILE_CONT ... OVER () repeats on every row, so wrap it in SELECT DISTINCT.
 
 Pick a display:
 - "number" when the answer is a single figure. Return exactly one row and one column.
-- "bar" for a ranking or a breakdown. First column is the label, second is the number,
+- "bar" for a ranking or a breakdown. Exactly two columns: the label, then the number,
   sorted, at most 15 rows.
 - "table" for anything else.
 
 Write "title" as a short heading. Never state a figure yourself, the query produces it.`;
 
-// The GenAI client puts the upstream HTTP status on the error it throws. 429 and
-// 503 mean the model is busy, so there is nothing wrong with the question.
+// 429, 503 or a dropped connection mean the model is busy, not that the question is wrong.
 const modelBusy = (error: unknown): boolean => {
   const status = (error as { status?: number })?.status;
-  return status === 429 || status === 503;
+  return (
+    status === 429 ||
+    status === 503 ||
+    (error instanceof TypeError && error.message === 'fetch failed')
+  );
 };
 
-// No history is sent: each question stands on its own. Walks MODELS in order and
-// answers with the first one that is up, so a model going down is invisible to the
-// user. A second round covers the case where every model was busy for a moment.
+// Each question stands alone. Moves to the next model only while one is busy.
 async function planQuery(
   apiKey: string,
   question: string,
@@ -232,7 +235,8 @@ const askData = async (
   }
 
   const body = (await request.json().catch(() => ({}))) as AskDataRequest;
-  const question = body.question?.trim() ?? '';
+  const question =
+    typeof body?.question === 'string' ? body.question.trim() : '';
   const problem = questionProblem(question);
   if (problem) return fail(400, problem);
 

@@ -74,10 +74,10 @@ export const SETTINGS = {
 // Shown first in the Ask the Data box. Each answers something the Analytics cards don't.
 export const ASK_DATA_SUGGESTED_QUESTIONS = [
   'Which item categories were checked out the most this year?',
-  'Which buildings have had no checkouts in the last 30 days?',
-  'Which residents have not visited in the last 60 days, and when was their last visit?',
-  'What are the median and average number of items per checkout this year?',
-  'Which tracked appliances went to which residents this year?',
+  'How many checkouts did each building have this month?',
+  'Which day of the week is busiest for checkouts?',
+  'How many different residents visited each month this year?',
+  'Which items have never been checked out?',
 ];
 
 export const USER_ROLES = {

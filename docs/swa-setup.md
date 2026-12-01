@@ -56,7 +56,7 @@ Configures the SWA CLI for local development:
 }
 ```
 
-`apiDevserverUrl` tells the emulator to forward `/api` to the Function you started in step 1, instead of launching its own. If that terminal is not running, everything else still works and only the Ask the Data card fails.
+`apiDevserverUrl` tells the emulator to forward `/api` to the Function you started in step 1, instead of launching its own. Start the Function before `npx swa start`, because the emulator won't start without it. If the Function stops later, only the Ask the Data card fails.
 
 ## Additional Resources
 

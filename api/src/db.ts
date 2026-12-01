@@ -49,12 +49,15 @@ function getPool(): Promise<sql.ConnectionPool> {
     return Promise.reject(new Error('No connection string is configured.'));
   }
 
-  const connecting: Promise<sql.ConnectionPool> = new sql.ConnectionPool(
-    connectionString,
-  )
+  const created = new sql.ConnectionPool(connectionString);
+  // Without a listener, a later pool error would crash the host.
+  created.on('error', () => {});
+  const connecting: Promise<sql.ConnectionPool> = created
     .connect()
     .catch((error) => {
       if (pool === connecting) pool = null;
+      // A wrong password won't fix itself by waiting.
+      if (/Login failed/i.test(error?.message)) throw error;
       throw new DatabaseAsleep('The database is not answering.', {
         cause: error,
       });
@@ -113,7 +116,7 @@ export async function getSchema(): Promise<string> {
 // ─── Validation ───────────────────────────────────────────────────────────────
 
 const BANNED =
-  /--|\/\*|\b(INSERT|UPDATE|DELETE|MERGE|INTO|WAITFOR|OPENROWSET|OPENQUERY|OPENDATASOURCE|EXEC|EXECUTE|GRANT|REVOKE|SHUTDOWN|xp_\w+|sp_\w+)\b/i;
+  /--|\/\*|\b(INSERT|UPDATE|DELETE|MERGE|INTO|WAITFOR|OPENROWSET|OPENQUERY|OPENDATASOURCE|EXEC|EXECUTE|GRANT|REVOKE|SHUTDOWN|WHILE|DECLARE|BEGIN|GOTO|CREATE|ALTER|DROP|TRUNCATE|DBCC|KILL|xp_\w+|sp_\w+)\b/i;
 const TABLE_REF =
   /\b(?:FROM|JOIN)\s+((?:\[[^\]]+\]|\w+)(?:\s*\.\s*(?:\[[^\]]+\]|\w+))*)/gi;
 const CTE_NAME = /(?:\bWITH|,)\s*(\[[^\]]+\]|\w+)\s+AS\s*\(/gi;
@@ -165,29 +168,37 @@ export function validateSql(generated: string): string {
 
 // ─── Query ────────────────────────────────────────────────────────────────────
 
-// Values go straight into a table cell or a CSV, so a midnight date reads as a
-// plain day and anything else keeps its minutes.
-function formatCell(value: unknown): Cell {
+// Values go straight into a table cell or a CSV. A date column stays a plain day,
+// and a timestamp shows in Seattle time, dropping the clock at midnight.
+function formatCell(value: unknown, isDate: boolean): Cell {
   if (value === null || value === undefined) return '';
   if (typeof value === 'number') return value;
   if (!(value instanceof Date)) return String(value);
+  if (isDate) return value.toISOString().slice(0, 10);
 
-  const [date, time] = value.toISOString().split('T');
-  return time.startsWith('00:00:00') ? date : `${date} ${time.slice(0, 5)}`;
+  const local = value
+    .toLocaleString('sv-SE', { timeZone: 'America/Los_Angeles' })
+    .slice(0, 16);
+  return local.endsWith('00:00') ? local.slice(0, 10) : local;
 }
 
 /** Runs a statement that validateSql has already accepted. */
 export async function runQuery(statement: string): Promise<QueryResult> {
   const pool = await getPool();
   const { recordset } = await pool.request().query(statement);
-  const columns = Object.keys(recordset?.columns ?? {});
+  const metadata = recordset?.columns ?? {};
+  const columns = Object.keys(metadata);
   const rows = recordset ?? [];
 
   return {
     columns,
     rows: rows
       .slice(0, MAX_ROWS)
-      .map((row) => columns.map((column) => formatCell(row[column]))),
+      .map((row) =>
+        columns.map((column) =>
+          formatCell(row[column], metadata[column].type === sql.Date),
+        ),
+      ),
     truncated: rows.length > MAX_ROWS,
   };
 }

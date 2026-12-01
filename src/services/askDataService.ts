@@ -9,10 +9,7 @@ import { AskDataAnswer } from '../types/interfaces';
 
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
-// Not apiRequest: that retries 5xx twenty times for the SQL spin-up path and
-// unwraps DAB's { value } envelope, neither of which applies to a Function.
-// A dropped connection, a non-JSON 5xx or { waking: true } means something is
-// still waking up, so ask again on the same schedule as the app's spin-up dialog.
+// Own fetch, not apiRequest: retries only while waking, no DAB envelope.
 export async function askData(
   question: string,
   onWaiting?: (attempt: number) => void,

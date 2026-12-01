@@ -12,33 +12,52 @@ one `SELECT`, runs it as a read-only SQL login, and shows the rows. It is an Azu
 | Staging | Deployed, see [On staging](#on-staging) |
 | Prod | Not set up. The card is hidden when `VITE_ENVIRONMENT` is `production` |
 
-## Local setup
+## First run, step by step
 
-Do the normal setup first: [database-setup.md](database-setup.md),
-[DAB-setup.md](DAB-setup.md), [swa-setup.md](swa-setup.md). Steps 1 to 3 are once per machine,
-4 to 6 once per checkout.
+**Before you start:** the app already runs for you locally (database, DAB and SWA set up from
+[database-setup.md](database-setup.md), [DAB-setup.md](DAB-setup.md) and
+[swa-setup.md](swa-setup.md)). Run every command from the repo root unless it says otherwise.
+
+| # | Step | How often |
+|---|---|---|
+| 1 | Install Azure Functions Core Tools | Once per machine |
+| 2 | Get a Gemini key | Once per person |
+| 3 | Let SQL Server accept a password login over TCP | Once per machine, Windows SQL Express only |
+| 4 | Install the `api` packages | Once per checkout |
+| 5 | Create the read-only database login | Once per database |
+| 6 | Fill in `.env` | Once per checkout |
+| 7 | Start everything and ask a question | Every time |
 
 ### 1. Install Azure Functions Core Tools
 
+This runs the Function on your machine.
+
 ```powershell
 npm install -g azure-functions-core-tools@4
-func --version   # expect 4.x
+func --version
 ```
 
-### 2. Get a Gemini API key
+**Works when:** `func --version` prints `4.` followed by any numbers.
 
-Create one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey). The free tier
-is enough. Ask the team lead if you would rather use the project's key.
+### 2. Get a Gemini key
 
-### 3. Turn on SQL logins and TCP
+1. Open [aistudio.google.com/apikey](https://aistudio.google.com/apikey) and sign in with a
+   Google account.
+2. Click **Create API key** and copy it. The free tier is enough.
 
-**Windows SQL Express only.** macOS Docker and WSL already have both.
+Prefer the project's key? Ask the team lead instead.
 
-The Function's Node driver needs a SQL username and password over TCP. A default SQL Express
-install allows neither. Run in an **admin** PowerShell:
+**Works when:** you have a key starting with `AIza` saved somewhere safe.
+
+### 3. Let SQL Server accept a password login over TCP
+
+**Skip this on macOS Docker or WSL**, they already allow it.
+
+A fresh SQL Express install only allows Windows logins, and the Function needs a username and
+password. Open PowerShell **as administrator** and run:
 
 ```powershell
-# Confirm your instance folder name first (SQL Server 2025 Express is MSSQL17.SQLEXPRESS)
+# Prints your instance folder. If it is not MSSQL17.SQLEXPRESS, change $k below to match.
 (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL').SQLEXPRESS
 
 $k = "HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\MSSQL17.SQLEXPRESS\MSSQLServer"
@@ -49,61 +68,73 @@ Set-ItemProperty "$k\SuperSocketNetLib\Tcp\IPAll" -Name TcpDynamicPorts -Value '
 Set-ItemProperty "$k\SuperSocketNetLib\Tcp\IPAll" -Name TcpPort -Value '1433'
 Restart-Service 'MSSQL$SQLEXPRESS' -Force
 
-Get-NetTCPConnection -LocalPort 1433 -State Listen   # should print a row
+Get-NetTCPConnection -LocalPort 1433 -State Listen
 ```
 
-### 4. Install the api packages
+**Works when:** the last command prints a row with `1433` in it.
+`Requested registry access is not allowed` means the window is not running as administrator.
 
-`api/` is its own npm package. The root `npm install` does not touch it.
+### 4. Install the `api` packages
+
+`api/` has its own packages. The normal `npm install` does not install them.
 
 ```powershell
 npm install --prefix api
 ```
 
-### 5. Create the read-only login
+**Works when:** it ends without errors and `api/node_modules` exists.
 
-The card connects as `analytics_reader`, which can only `SELECT` and has no grant on `Users`.
-You choose the password, and the same one goes in `.env` in step 6.
+### 5. Create the read-only database login
+
+The Function connects as `analytics_reader`, which can read but never write, and can't see
+volunteer PINs.
+
+> **This wipes and rebuilds your local Inventory database**, then fills it with a year of fake
+> checkouts. Never point it at staging or prod.
 
 ```powershell
 $env:DATABASE_CONNECTION_STRING = 'Server=localhost\SQLEXPRESS;Database=Inventory;Persist Security Info=False;Integrated Security=SSPI;TrustServerCertificate=True;'
 $env:ASK_DATA_PASSWORD = 'AskData-Local-ReadOn1yUser'
 powershell -ExecutionPolicy Bypass -File .\database\bootstrap_db.ps1 -SeedDemoData -CreateAnalyticsUser
-```
 
-> This rebuilds the Inventory database from scratch. Never point it at staging or prod.
-
-`-SeedDemoData` adds a year of fake checkouts, so questions have something to answer. Check
-the login works:
-
-```powershell
 sqlcmd -S "localhost,1433" -U analytics_reader -P "$env:ASK_DATA_PASSWORD" -d Inventory -C -Q "SELECT COUNT(*) FROM Residents;"
 ```
 
+**Works when:** the last command prints a number.
+`Login failed for user 'analytics_reader'` means step 3 didn't take, or the password differs.
+
 ### 6. Fill in `.env`
 
-In the repo root. Copy [`.env.example`](../.env.example) if you have none.
+1. In the repo root, copy `.env.example` to `.env` if you don't have one yet.
+2. Make sure these two lines are in it. The second one is already in `.env.example`, and matches
+   the step 5 password.
 
 ```
-GEMINI_API_KEY=<the key from step 2>
+GEMINI_API_KEY=<your key from step 2>
 DATABASE_CONNECTION_STRING_ASK_DATA=Server=localhost,1433;Database=Inventory;User Id=analytics_reader;Password=AskData-Local-ReadOn1yUser;TrustServerCertificate=True;
 ```
 
-- Use `localhost,1433` with a comma. The Node driver cannot resolve `localhost\SQLEXPRESS`.
-- There is no fallback to `DATABASE_CONNECTION_STRING`, so generated queries never get
-  write access.
+Keep `localhost,1433` with a comma. `localhost\SQLEXPRESS` does not work here.
 
-## Run it
+**Works when:** both lines are in `.env` with no blank values.
 
-```powershell
-dab start -c ./dab/dab-config.json
-npm start --prefix api
-npx swa start
-```
+### 7. Start everything and ask a question
 
-The api terminal is ready when it prints `askData: [POST] http://localhost:7071/api/ask-data`.
-Open http://localhost:4280, sign in with **admin** in the roles box, and ask a question on
-Analytics.
+Open three terminals in the repo root and start one command in each, in this order:
+
+| Terminal | Command | Ready when it prints |
+|---|---|---|
+| 1 | `dab start -c ./dab/dab-config.json` | `Now listening on: http://localhost:5000` |
+| 2 | `npm start --prefix api` | `askData: [POST] http://localhost:7071/api/ask-data` |
+| 3 | `npx swa start` | `Azure Static Web Apps emulator started at http://localhost:4280` |
+
+Then:
+
+1. Open http://localhost:4280.
+2. On the sign-in screen, type any name and put `admin` in the roles box.
+3. Open **Analytics**, scroll to **Ask the Data**, and click a suggested question.
+
+**Works when:** the card shows an answer. If it shows an error, see the table at the bottom.
 
 ## On staging
 
@@ -126,6 +157,12 @@ SWA site  ->  linked backend phimsdabstaging (Container App, ingress :8080)
 - To take nginx out, set the Container App's ingress target port back to `5000`.
 - If the Function App's publish profile is reset, update the GitHub secret or deploys fail
   with 401.
+- Keep **SCM Basic Auth Publishing Credentials** on (Function App > Configuration). The GitHub
+  deploy signs in with it.
+- If the Function App's `default` host key is reset, paste the new one into the Container App
+  secret `services-function-key` and restart the revision, or every question fails.
+- A new function in `api/` needs its own `location` block in `dab/nginx.conf`. Only
+  `/api/ask-data` reaches the Function today.
 
 ## When it does not work
 
@@ -138,6 +175,10 @@ SWA site  ->  linked backend phimsdabstaging (Container App, ingress :8080)
 | The assistant is busy. | Every Gemini model returned 429 or 503 | Wait and retry |
 | Too many questions this hour. | Over 40 questions in an hour | Wait |
 | Could not answer that one. | Anything else that failed server-side | Check the api terminal or Function logs |
+
+On staging, check the `nginx` container's log first (Container App > Monitoring > Log stream).
+It shows the status the Function returned. The Function's own logs are thin because
+Application Insights is off.
 
 ## What keeps it safe
 

@@ -6,29 +6,17 @@ The Ask the Data card on the Analytics page takes a plain English question, has 
 one `SELECT`, runs it as a read-only SQL login, and shows the rows. It is an Azure Function in
 [`api/`](../api/), the only part of the app that does not go through DAB.
 
-> **Status: local development only.** There is no deployment plan for it yet.
+| Where | Status |
+|---|---|
+| Local | Runs on :7071, setup below |
+| Staging | Deployed, see [On staging](#on-staging) |
+| Prod | Not set up. The card is hidden when `VITE_ENVIRONMENT` is `production` |
 
-## How it fits together
-
-Four things run locally. The first three are the normal dev setup, the fourth is new.
-
-| Port | What | Started by |
-|---|---|---|
-| 1433 | SQL Express | Windows service |
-| 5000 | DAB | `dab start -c ./dab/dab-config.json` |
-| 7071 | Ask the Data Function | `npm start --prefix api` |
-| 4280 | SWA emulator, the URL you browse | `npx swa start` |
-
-The browser only talks to :4280. The emulator forwards `/api/*` to :7071 because of
-`apiDevserverUrl` in [`swa-cli.config.json`](../swa-cli.config.json), everything else to Vite
-on :3000. If :7071 is not running, only this card fails.
-
-## Setup
+## Local setup
 
 Do the normal setup first: [database-setup.md](database-setup.md),
-[DAB-setup.md](DAB-setup.md), [swa-setup.md](swa-setup.md).
-
-Then steps 1 to 3 once per machine, and 4 to 6 once per checkout.
+[DAB-setup.md](DAB-setup.md), [swa-setup.md](swa-setup.md). Steps 1 to 3 are once per machine,
+4 to 6 once per checkout.
 
 ### 1. Install Azure Functions Core Tools
 
@@ -44,13 +32,10 @@ is enough. Ask the team lead if you would rather use the project's key.
 
 ### 3. Turn on SQL logins and TCP
 
-**Windows SQL Express only.** macOS Docker and WSL installs already have both, skip to step 4.
+**Windows SQL Express only.** macOS Docker and WSL already have both.
 
-The Function connects as a SQL username and password over TCP. A default SQL Express install
-allows neither. DAB never noticed because .NET can use shared memory and Windows auth. The
-Function's Node driver cannot.
-
-Run in an **admin** PowerShell:
+The Function's Node driver needs a SQL username and password over TCP. A default SQL Express
+install allows neither. Run in an **admin** PowerShell:
 
 ```powershell
 # Confirm your instance folder name first (SQL Server 2025 Express is MSSQL17.SQLEXPRESS)
@@ -64,16 +49,8 @@ Set-ItemProperty "$k\SuperSocketNetLib\Tcp\IPAll" -Name TcpDynamicPorts -Value '
 Set-ItemProperty "$k\SuperSocketNetLib\Tcp\IPAll" -Name TcpPort -Value '1433'
 Restart-Service 'MSSQL$SQLEXPRESS' -Force
 
-# Should print a row. Nothing means the service did not pick up the change.
-Get-NetTCPConnection -LocalPort 1433 -State Listen
+Get-NetTCPConnection -LocalPort 1433 -State Listen   # should print a row
 ```
-
-`Requested registry access is not allowed` means the shell is not elevated. The same two
-switches live in SQL Server Configuration Manager (Protocols for SQLEXPRESS, TCP/IP) and SSMS
-(Server Properties, Security), if you prefer clicking.
-
-Your existing `Server=localhost\SQLEXPRESS` string keeps working for DAB and the bootstrap
-script. Only the Ask the Data string uses `Server=localhost,1433`.
 
 ### 4. Install the api packages
 
@@ -85,10 +62,8 @@ npm install --prefix api
 
 ### 5. Create the read-only login
 
-The card connects as `analytics_reader`, which can only `SELECT` and has no grant on `Users`,
-where volunteer PINs are stored. [`bootstrap_db.ps1`](../database/bootstrap_db.ps1) creates it.
-
-You choose the password. The same string goes in `.env` in step 6, so keep it to hand.
+The card connects as `analytics_reader`, which can only `SELECT` and has no grant on `Users`.
+You choose the password, and the same one goes in `.env` in step 6.
 
 ```powershell
 $env:DATABASE_CONNECTION_STRING = 'Server=localhost\SQLEXPRESS;Database=Inventory;Persist Security Info=False;Integrated Security=SSPI;TrustServerCertificate=True;'
@@ -96,48 +71,29 @@ $env:ASK_DATA_PASSWORD = 'AskData-Local-ReadOn1yUser'
 powershell -ExecutionPolicy Bypass -File .\database\bootstrap_db.ps1 -SeedDemoData -CreateAnalyticsUser
 ```
 
-| Switch | What it adds | Needed because |
-|---|---|---|
-| `-CreateAnalyticsUser` | The `analytics_reader` login, plus `SELECT` on the nine analytics tables | The Function has no login to connect as without it |
-| `-SeedDemoData` | ~60 residents and a year of fake checkout history | A fresh database has no transactions, so every question answers zero |
+> This rebuilds the Inventory database from scratch. Never point it at staging or prod.
 
-> This rebuilds the Inventory database from scratch. Normal locally, never point it at staging
-> or prod. See the warning in [database-setup.md](database-setup.md).
-
-Already seeded and you only want the login? Drop `-SeedDemoData`. It still drops and recreates
-the database, there is no add-only mode.
-
-Re-running with a different `$env:ASK_DATA_PASSWORD` resets the login to the new one, so the
-script and your `.env` cannot drift apart. Check it works before going further:
+`-SeedDemoData` adds a year of fake checkouts, so questions have something to answer. Check
+the login works:
 
 ```powershell
 sqlcmd -S "localhost,1433" -U analytics_reader -P "$env:ASK_DATA_PASSWORD" -d Inventory -C -Q "SELECT COUNT(*) FROM Residents;"
 ```
 
-A row count means the login, the port and the password are all correct. `Login failed for user
-'analytics_reader'` means the password does not match the login.
-
 ### 6. Fill in `.env`
 
-In the repo root, next to `package.json`. Copy [`.env.example`](../.env.example) if you have no
-`.env` yet. Both keys are already there as blanks:
+In the repo root. Copy [`.env.example`](../.env.example) if you have none.
 
 ```
 GEMINI_API_KEY=<the key from step 2>
 DATABASE_CONNECTION_STRING_ASK_DATA=Server=localhost,1433;Database=Inventory;User Id=analytics_reader;Password=AskData-Local-ReadOn1yUser;TrustServerCertificate=True;
 ```
 
-- `Server=localhost,1433`, with a **comma**. Not `localhost\SQLEXPRESS`, the Node driver cannot
-  resolve named instances. Same on macOS Docker and WSL.
-- `Password=` must be the exact `$env:ASK_DATA_PASSWORD` from step 5.
-- `DATABASE_CONNECTION_STRING_ASK_DATA` is required. The Function does not fall back to
-  `DATABASE_CONNECTION_STRING`, ensuring generated queries never receive the main application's
-  write-capable credentials.
+- Use `localhost,1433` with a comma. The Node driver cannot resolve `localhost\SQLEXPRESS`.
+- There is no fallback to `DATABASE_CONNECTION_STRING`, so generated queries never get
+  write access.
 
 ## Run it
-
-Three terminals, in this order. The second compiles `api/` before it starts, so give it a few
-seconds the first time.
 
 ```powershell
 dab start -c ./dab/dab-config.json
@@ -145,44 +101,48 @@ npm start --prefix api
 npx swa start
 ```
 
-The api terminal is ready when it prints:
+The api terminal is ready when it prints `askData: [POST] http://localhost:7071/api/ask-data`.
+Open http://localhost:4280, sign in with **admin** in the roles box, and ask a question on
+Analytics.
+
+## On staging
 
 ```
-askData: [POST] http://localhost:7071/api/ask-data
+SWA site  ->  linked backend phimsdabstaging (Container App, ingress :8080)
+                nginx :8080  -- /api/ask-data -->  Function App phims-services-staging
+                             -- everything else -> DAB :5000
 ```
 
-Open http://localhost:4280, sign in with **admin** in the roles box, go to Analytics, and ask
-something like "how many residents are there".
+| Piece | Where | Set by |
+|---|---|---|
+| nginx sidecar | Container `nginx` in `phimsdabstaging`, config [`dab/nginx.conf`](../dab/nginx.conf) on the `config-staging` file share | Portal, once |
+| Function host and key | nginx env vars `FUNCTION_HOST` and `FUNCTION_KEY` (from Container App secret `services-function-key`), filled into the config at startup | Portal, once |
+| `GEMINI_API_KEY`, `DATABASE_CONNECTION_STRING_ASK_DATA` | Function App > Environment variables | Portal, once |
+| `analytics_reader` | Contained user in `inventory-staging`, same grants as [`create_analytics_db_user.sql`](../database/create_analytics_db_user.sql) | Query editor, once |
+| Code | `deploy_api_job` in [the staging workflow](../.github/workflows/azure-static-web-apps-staging.yml), on every push to `staging` | GitHub Actions |
+| Deploy login | Repository secret `AZURE_FUNCTIONAPP_PUBLISH_PROFILE_STAGING` | GitHub, once |
+
+- Only the site can reach the backend. Direct calls to `phimsdabstaging` get 401.
+- To take nginx out, set the Container App's ingress target port back to `5000`.
+- If the Function App's publish profile is reset, update the GitHub secret or deploys fail
+  with 401.
 
 ## When it does not work
 
-Read the card's message first, it points at the step to go back to.
-
 | Message on the card | Cause | Fix |
 |---|---|---|
-| Could not reach the assistant. | Nothing listening on :7071 | Start terminal two. Starting it after `swa start` is fine, no restart needed |
-| Admins only. | Signed in without the `admin` role | Sign out at http://localhost:4280/.auth/logout, sign in again with `admin` in the roles box |
-| Ask the data is not configured. | `GEMINI_API_KEY` missing from `.env` | Step 6 |
-| The assistant is busy. Ask again in a moment. | Every Gemini model returned 429 or 503 | Wait and retry, nothing to fix |
-| Could not answer that one. Try rewording the question. | Anything that failed server-side | Check the api terminal, table below |
-
-In the api terminal:
-
-| Log line | Cause | Fix |
-|---|---|---|
-| `Port for SQLEXPRESS not found in localhost` | TCP is off, or the string still says `localhost\SQLEXPRESS` | Steps 3 and 6 |
-| `Login failed for user 'analytics_reader'` | Password mismatch, or the login was never created | Steps 5 and 6 |
-| `No connection string is configured.` | Neither connection string is in `.env` | Step 6 |
-| A Gemini or quota error | Bad or rate-limited key | Step 2 |
-
-At startup the api terminal prints `injected env (4) from ..\.env`. A count of 0 means it is
-not reading your `.env`, check you started it from the repo root.
+| Could not reach the assistant. | Nothing listening on :7071 | Start `npm start --prefix api` |
+| Admins only. | Signed in without the `admin` role | Sign out at `/.auth/logout`, sign in with `admin` |
+| Ask the data is not configured. | `GEMINI_API_KEY` or the connection string is missing | Step 6, or the Function App settings on staging |
+| Please wait while the database is starting... | The database is paused, or it rejects the login | Wait. If it never ends, check the log for `Login failed for user 'analytics_reader'` |
+| The assistant is busy. | Every Gemini model returned 429 or 503 | Wait and retry |
+| Too many questions this hour. | Over 40 questions in an hour | Wait |
+| Could not answer that one. | Anything else that failed server-side | Check the api terminal or Function logs |
 
 ## What keeps it safe
 
-- `analytics_reader` can only `SELECT`, and has no grant on `Users`, where volunteer PINs are
-  stored in plain text. A query that got past the validator still could not write, or read PINs.
+- `analytics_reader` can only `SELECT` and has no grant on `Users`, where volunteer PINs are
+  stored. A query that got past the validator still could not write or read PINs.
 - The Function checks the SWA `admin` role on every call, and allows 40 questions per hour per
-  user. The card shows the count against that limit.
-- Only rows come back to the browser. The prompt and the schema stay on the server. The
-  generated SQL is shown on the card on purpose, so an admin can see what ran.
+  user.
+- Only rows come back to the browser. The generated SQL is shown on the card on purpose.

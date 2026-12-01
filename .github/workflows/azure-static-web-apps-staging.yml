@@ -80,3 +80,41 @@ jobs:
         run: |
           echo "App deployed :rocket:" >> $GITHUB_STEP_SUMMARY
           echo ${{ steps.builddeploy.outputs.static_web_app_url }} >> $GITHUB_STEP_SUMMARY
+
+  # Deploys api/, the Function behind the Ask the Data card on the Analytics page.
+  deploy_api_job:
+    needs: ci
+    runs-on: ubuntu-latest
+    name: Deploy API Job
+    environment: staging
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: api/package-lock.json
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build
+        run: npm run build
+
+      - name: Remove dev dependencies
+        run: npm prune --omit=dev
+
+      - name: Deploy
+        uses: Azure/functions-action@v1
+        with:
+          app-name: phims-services-staging
+          package: api
+          publish-profile:
+            ${{ secrets.AZURE_FUNCTIONAPP_PUBLISH_PROFILE_STAGING }}
+          sku: flexconsumption

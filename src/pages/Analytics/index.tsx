@@ -11,6 +11,7 @@ import CustomDateDialog from '../../components/History/CustomDateDialog';
 import StatTile from '../../components/Analytics/StatTile';
 import RankedBarChart from '../../components/Analytics/RankedBarChart';
 import AnalyticsFilters from '../../components/Analytics/AnalyticsFilters';
+import AskDataCard from '../../components/AskData/AskDataCard';
 import LowStockTable from '../../components/Analytics/LowStockTable';
 import ResidentsDetailTable from '../../components/Analytics/ResidentsDetailTable';
 import { useDateRangeFilter } from '../../hooks/useDateRangeFilter';
@@ -26,6 +27,7 @@ import {
   topItemsAdded,
 } from '../../utils/analyticsUtils';
 import { downloadCsv, downloadCsvSections } from '../../utils/csvExport';
+import { ENVIRONMENT } from '../../types/constants';
 
 interface AnalyticsProps {
   onError: (message: string) => void;
@@ -165,10 +167,7 @@ const Analytics: React.FC<AnalyticsProps> = ({ onError }) => {
         currentSummary.rangeDays > 1
           ? `${currentSummary.avgCheckoutsPerActiveDay.toFixed(1)} / active day`
           : undefined,
-      delta: percentChange(
-        currentSummary.checkouts,
-        previousSummary.checkouts,
-      ),
+      delta: percentChange(currentSummary.checkouts, previousSummary.checkouts),
       caption: 'Average counts only days with a checkout',
     },
     {
@@ -345,6 +344,9 @@ const Analytics: React.FC<AnalyticsProps> = ({ onError }) => {
       ) : (
         <LowStockTable rows={lowStockRows} checkedOutById={itemTotalsById} />
       )}
+
+      {/* Hidden on prod until Ask the Data is set up there. */}
+      {ENVIRONMENT !== 'production' && <AskDataCard />}
     </Stack>
   );
 };

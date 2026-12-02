@@ -13,6 +13,8 @@ interface RankedBarChartProps {
   hint: string;
   emptyMessage: string;
   rows: { label: string; value: number; secondaryValue?: number }[];
+  // Leaves out the card frame, for a chart that sits inside another card.
+  bare?: boolean;
 }
 
 const RankedBarChart: React.FC<RankedBarChartProps> = ({
@@ -20,91 +22,92 @@ const RankedBarChart: React.FC<RankedBarChartProps> = ({
   hint,
   emptyMessage,
   rows,
+  bare,
 }) => {
   const maxValue = Math.max(...rows.map((row) => row.value), 1);
 
-  return (
-    <PanelCard fullHeight>
-      <Stack sx={{ gap: 3 }}>
-        <Stack
-          direction="row"
+  const chart = (
+    <Stack sx={{ gap: 3 }}>
+      <Stack
+        direction="row"
+        sx={{
+          alignItems: 'baseline',
+          justifyContent: 'space-between',
+          gap: 2,
+        }}
+      >
+        <Typography variant="h5">{title}</Typography>
+        {/* A generated title can run the width of the card, so the column name
+          holds its place and the title wraps instead. */}
+        <Typography
           sx={{
-            alignItems: 'baseline',
-            justifyContent: 'space-between',
-            gap: 2,
+            typography: 'body2',
+            color: 'text.secondary',
+            flexShrink: 0,
+            whiteSpace: 'nowrap',
           }}
         >
-          <Typography variant="h5">{title}</Typography>
-          {/* A generated title can run the width of the card, so the column name
-              holds its place and the title wraps instead. */}
-          <Typography
-            sx={{
-              typography: 'body2',
-              color: 'text.secondary',
-              flexShrink: 0,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {hint}
-          </Typography>
-        </Stack>
-        {rows.length === 0 ? (
-          <Typography sx={{ typography: 'body2', color: 'text.secondary' }}>
-            {emptyMessage}
-          </Typography>
-        ) : (
-          <Box
-            sx={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(0, 10rem) 1fr auto',
-              alignItems: 'center',
-              columnGap: 2,
-              rowGap: 2,
-            }}
-          >
-            {rows.map((row, index) => (
-              <Fragment key={index}>
-                <Box sx={{ minWidth: 0 }}>
-                  <Typography
-                    sx={{ typography: 'body2' }}
-                    noWrap
-                    title={row.label}
-                  >
-                    {row.label}
-                  </Typography>
-                </Box>
-                <LinearProgress
-                  variant="determinate"
-                  value={
-                    row.value === 0
-                      ? 0
-                      : Math.max((row.value / maxValue) * 100, 2)
-                  }
-                  aria-label={row.label}
-                  sx={{ height: 10, backgroundColor: 'grey.200' }}
-                />
-                <Typography
-                  sx={{
-                    typography: 'body2',
-                    minWidth: '2.5rem',
-                    textAlign: 'right',
-                    whiteSpace: 'nowrap',
-                  }}
-                >
-                  {row.value}
-                  {row.secondaryValue != null && (
-                    <Box component="span" sx={{ color: 'text.secondary' }}>
-                      {` / ${row.secondaryValue}`}
-                    </Box>
-                  )}
-                </Typography>
-              </Fragment>
-            ))}
-          </Box>
-        )}
+          {hint}
+        </Typography>
       </Stack>
-    </PanelCard>
+      {rows.length === 0 ? (
+        <Typography sx={{ typography: 'body2', color: 'text.secondary' }}>
+          {emptyMessage}
+        </Typography>
+      ) : (
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 10rem) 1fr auto',
+            alignItems: 'center',
+            columnGap: 2,
+            rowGap: 2,
+          }}
+        >
+          {rows.map((row, index) => (
+            <Fragment key={index}>
+              <Box sx={{ minWidth: 0 }}>
+                <Typography
+                  sx={{ typography: 'body2' }}
+                  noWrap
+                  title={row.label}
+                >
+                  {row.label}
+                </Typography>
+              </Box>
+              <LinearProgress
+                variant="determinate"
+                value={
+                  row.value === 0
+                    ? 0
+                    : Math.max((row.value / maxValue) * 100, 2)
+                }
+                aria-label={row.label}
+                sx={{ height: 10, backgroundColor: 'grey.200' }}
+              />
+              <Typography
+                sx={{
+                  typography: 'body2',
+                  minWidth: '2.5rem',
+                  textAlign: 'right',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {row.value}
+                {row.secondaryValue != null && (
+                  <Box component="span" sx={{ color: 'text.secondary' }}>
+                    {` / ${row.secondaryValue}`}
+                  </Box>
+                )}
+              </Typography>
+            </Fragment>
+          ))}
+        </Box>
+      )}
+    </Stack>
   );
+
+  return bare ? chart : <PanelCard fullHeight>{chart}</PanelCard>;
 };
 
 export default RankedBarChart;

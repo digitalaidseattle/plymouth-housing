@@ -49,11 +49,13 @@ export const ENDPOINTS = {
   EXPANDED_ITEMS: API_PREFIX + '/itemswithcategory',
   CATEGORIZED_ITEMS: API_PREFIX + '/itemsbycategory',
   RESIDENTS_BY_BUILDING: API_PREFIX + '/residents-by-building',
+  ASK_DATA: '/api/ask-data',
 } as const;
 
 export const SETTINGS = {
   itemsPerPage: 15,
   analyticsItemsPerPage: 10,
+  askDataRecentQuestionsMax: 10,
   rowsPerPageOptions: [10, 15, 25, 50, 100],
   checkout_item_limit: 10,
   api_fetch_limit_items: 10000,
@@ -68,6 +70,15 @@ export const SETTINGS = {
   cache_ttl: 12 * 60 * 60 * 1000, // 12 hours in milliseconds
   analytics_cache_ttl: 60 * 60 * 1000, // 1 hour in milliseconds
 };
+
+// Shown first in the Ask the Data box. Each answers something the Analytics cards don't.
+export const ASK_DATA_SUGGESTED_QUESTIONS = [
+  'Which item categories were checked out the most this year?',
+  'How many checkouts did each building have this month?',
+  'Which day of the week is busiest for checkouts?',
+  'How many different residents visited each month this year?',
+  'Which items have never been checked out?',
+];
 
 export const USER_ROLES = {
   ADMIN: 'admin',

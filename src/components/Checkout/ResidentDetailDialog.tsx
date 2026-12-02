@@ -327,7 +327,9 @@ const ResidentDetailDialog = ({
                   (unit) => unit.unit_number === newValue,
                 );
 
-                setSelectedResidentId(null);
+                if (reason === 'input' || reason === 'selectOption') {
+                  setSelectedResidentId(null);
+                }
 
                 if (matchingUnit) {
                   setSelectedUnit(matchingUnit);
@@ -407,7 +409,10 @@ const ResidentDetailDialog = ({
               if (reason === 'input') {
                 residentsHook.setNameInput(newInputValue);
                 residentsHook.setCurrentLastVisitDate(null);
-                setSelectedResidentId(null);
+
+                if (!isEditMode) {
+                  setSelectedResidentId(null);
+                }
               }
             }}
             filterOptions={(options, params) => {

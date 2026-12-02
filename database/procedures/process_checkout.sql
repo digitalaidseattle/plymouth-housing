@@ -79,9 +79,20 @@ BEGIN
     BEGIN TRANSACTION
 
     BEGIN TRY
-        -- Validate that the resident still matches the original checkout.
-        -- This prevents stale browser sessions from creating corrections
-        -- under a resident who is no longer assigned to the checkout.
+        DECLARE @transaction_resident_id INT = @resident_id;
+
+        -- Check if the transaction ID already exists
+        IF EXISTS (SELECT 1 FROM Transactions WHERE id = @new_transaction_id)
+        BEGIN
+            ROLLBACK TRANSACTION;
+            SELECT
+                'Error' AS Status,
+                'DUPLICATE_TRANSACTION' AS ErrorCode,
+                'Transaction with this ID already exists.' AS message;
+            RETURN;
+        END
+
+        -- Ensure the original checkout's resident has not changed.
         IF @original_transaction_id IS NOT NULL
         BEGIN
             DECLARE @current_resident_id INT;
@@ -105,18 +116,9 @@ BEGIN
             BEGIN
                 THROW 51006, 'Resident has changed. Please refresh and try again.', 1;
             END;
-        END;
 
-        -- Check if the transaction ID already exists
-        IF EXISTS (SELECT 1 FROM Transactions WHERE id = @new_transaction_id)
-        BEGIN
-            ROLLBACK TRANSACTION;
-            SELECT
-                'Error' AS Status,
-                'DUPLICATE_TRANSACTION' AS ErrorCode,
-                'Transaction with this ID already exists.' AS message;
-            RETURN;
-        END
+            SET @transaction_resident_id = @current_resident_id;
+        END;
 
         -- Update inventory
         UPDATE i
@@ -139,7 +141,7 @@ BEGIN
         EXEC LogTransaction
             @user_id = @user_id,
             @transaction_type = @transaction_type,
-            @resident_id = @resident_id,
+            @resident_id = @transaction_resident_id,
             @new_transaction_id = @new_transaction_id,
             @parent_transaction_id = @original_transaction_id;
 

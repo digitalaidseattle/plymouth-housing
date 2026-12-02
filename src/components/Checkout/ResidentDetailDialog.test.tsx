@@ -1282,6 +1282,74 @@ describe('ResidentDetailDialog', () => {
       expect(CheckoutAPICalls.findResident).not.toHaveBeenCalled();
       expect(CheckoutAPICalls.addResident).not.toHaveBeenCalled();
     });
+
+    test('keeps the original resident selected after unit options load', async () => {
+      (CheckoutAPICalls.getUnitNumbers as Mock).mockResolvedValue(mockUnits);
+      (CheckoutAPICalls.getResidents as Mock).mockResolvedValue({
+        value: [
+          { id: 1, name: 'John Doe' },
+          { id: 2, name: 'Jane Smith' },
+        ],
+      });
+
+      renderComponent({
+        isEditMode: true,
+        residentInfo: editResidentInfo,
+        unitNumberValues: mockUnits,
+      });
+
+      await waitFor(() => {
+        expect(CheckoutAPICalls.getUnitNumbers).toHaveBeenCalledWith(
+          mockUser,
+          1,
+        );
+        expect(CheckoutAPICalls.getResidents).toHaveBeenCalledWith(
+          mockUser,
+          1,
+        );
+        expect(screen.getByLabelText('Resident Name')).toHaveValue('John Doe');
+      });
+    });
+
+    test('preserves the first character when searching for another resident in edit mode', async () => {
+      (CheckoutAPICalls.getUnitNumbers as Mock).mockResolvedValue(mockUnits);
+      (CheckoutAPICalls.getResidents as Mock).mockResolvedValue({
+        value: [
+          { id: 1, name: 'John Doe' },
+          { id: 2, name: 'Jane Smith' },
+        ],
+      });
+
+      renderComponent({
+        isEditMode: true,
+        residentInfo: editResidentInfo,
+        unitNumberValues: mockUnits,
+      });
+
+      const residentInput = screen.getByLabelText('Resident Name');
+
+      await waitFor(() => {
+        expect(residentInput).toHaveValue('John Doe');
+      });
+
+      // Simulate replacing the selected resident's name with a search query.
+      fireEvent.focus(residentInput);
+      fireEvent.keyDown(residentInput, { key: 'J', code: 'KeyJ' });
+      fireEvent.change(residentInput, {
+        target: { value: 'J' },
+      });
+
+      await waitFor(() => {
+        expect(residentInput).toHaveValue('J');
+      });
+
+      // The original resident must remain selected while searching.
+      fireEvent.mouseDown(residentInput);
+
+      expect(
+        screen.getByText(/John Doe - Last visit:/i),
+      ).toBeInTheDocument();
+    });
   });
   describe('Voucher Buildings', () => {
     const voucherBuilding = { id: 3, name: 'SPC Voucher Program', code: 'SPC' };

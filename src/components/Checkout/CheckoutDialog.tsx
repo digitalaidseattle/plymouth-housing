@@ -323,6 +323,8 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
               ...prev,
               [originalTransactionId]: cartItems,
             }));
+
+            setTransactionId(crypto.randomUUID());
           }
         }
 

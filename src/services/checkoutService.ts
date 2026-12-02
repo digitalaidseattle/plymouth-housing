@@ -59,6 +59,7 @@ export async function processGeneralItems(
   checkoutItems: CheckoutItemProp[],
   residentInfo: ResidentInfo,
   originalTransactionId?: string | null,
+  expectedResidentId?: number,
 ) {
   try {
     const body: Record<string, unknown> = {
@@ -74,6 +75,7 @@ export async function processGeneralItems(
     };
     if (originalTransactionId) {
       body.original_transaction_id = originalTransactionId;
+      body.expected_resident_id = expectedResidentId;
     }
     const result = await apiRequest({
       url: ENDPOINTS.CHECKOUT_GENERAL_ITEMS,

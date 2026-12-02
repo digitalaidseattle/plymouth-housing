@@ -7,7 +7,8 @@ CREATE PROCEDURE ProcessCheckout
     @message NVARCHAR(MAX) = NULL OUTPUT,
     @resident_id INT,
     @new_transaction_id UNIQUEIDENTIFIER,
-    @original_transaction_id UNIQUEIDENTIFIER = NULL
+    @original_transaction_id UNIQUEIDENTIFIER = NULL,
+    @expected_resident_id INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -78,6 +79,34 @@ BEGIN
     BEGIN TRANSACTION
 
     BEGIN TRY
+        -- Validate that the resident still matches the original checkout.
+        -- This prevents stale browser sessions from creating corrections
+        -- under a resident who is no longer assigned to the checkout.
+        IF @original_transaction_id IS NOT NULL
+        BEGIN
+            DECLARE @current_resident_id INT;
+
+            SELECT @current_resident_id = resident_id
+            FROM dbo.Transactions WITH (UPDLOCK, HOLDLOCK)
+            WHERE id = @original_transaction_id
+                AND parent_transaction_id IS NULL;
+
+            IF @current_resident_id IS NULL
+            BEGIN
+                THROW 51004, 'Original checkout transaction not found.', 1;
+            END;
+
+            IF @expected_resident_id IS NULL
+            BEGIN
+                THROW 51005, 'Expected resident ID is missing.', 1;
+            END;
+
+            IF @current_resident_id <> @expected_resident_id
+            BEGIN
+                THROW 51006, 'Resident has changed. Please refresh and try again.', 1;
+            END;
+        END;
+
         -- Check if the transaction ID already exists
         IF EXISTS (SELECT 1 FROM Transactions WHERE id = @new_transaction_id)
         BEGIN

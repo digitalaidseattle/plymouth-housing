@@ -170,6 +170,48 @@ describe('checkoutService', () => {
       expect(result).toEqual(mockResponse);
     });
 
+    it('should include original transaction and expected resident IDs when editing a checkout', async () => {
+      const mockResponse = { value: [{ Status: 'Success' }] };
+      const originalTransactionId =
+        '223e4567-e89b-12d3-a456-426614174000';
+      const expectedResidentId = 5;
+
+      (fetch as Mock).mockResolvedValue({
+        ok: true,
+        json: () => Promise.resolve(mockResponse),
+      });
+
+      const result = await processGeneralItems(
+        transactionID,
+        user,
+        loggedInUserId,
+        checkoutItems,
+        residentInfo,
+        originalTransactionId,
+        expectedResidentId,
+      );
+
+      expect(fetch).toHaveBeenCalledWith(ENDPOINTS.CHECKOUT_GENERAL_ITEMS, {
+        method: 'POST',
+        headers: { ...API_HEADERS, 'X-MS-API-ROLE': 'admin' },
+        body: JSON.stringify({
+          new_transaction_id: transactionID,
+          user_id: loggedInUserId,
+          items: checkoutItems.map((item) => ({
+            id: item.id,
+            quantity: item.quantity,
+            additional_notes: item.additional_notes,
+          })),
+          resident_id: residentInfo.id,
+          message: '',
+          original_transaction_id: originalTransactionId,
+          expected_resident_id: expectedResidentId,
+        }),
+      });
+
+      expect(result).toEqual(mockResponse);
+    });
+
     it('should throw an error if the request fails', async () => {
       (fetch as Mock).mockResolvedValue({
         ok: false,

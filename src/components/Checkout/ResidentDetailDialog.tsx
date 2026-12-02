@@ -139,7 +139,7 @@ const ResidentDetailDialog = ({
     }
     // The fetch function is recreated by useUnitNumbers on each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEditMode, showDialog, selectedBuilding.id]);
+  }, [isEditMode, showDialog]);
 
   // Resolve the original unit's database ID from the loaded unit options.
   React.useEffect(() => {

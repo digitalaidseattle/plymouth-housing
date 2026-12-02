@@ -15,6 +15,7 @@ import {
 } from '@azure/functions';
 import { config } from 'dotenv';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import sql from 'mssql';
 import {
   checkConnection,
   getSchema,
@@ -35,6 +36,9 @@ config({ path: resolve(process.cwd(), '.env') });
 const MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash-lite'];
 const MODEL_ROUNDS = 2;
 const MODEL_RETRY_MS = 500;
+// Google's minimum is 10s. A model that is down can otherwise hang for a minute.
+const MODEL_TIMEOUT_MS = 15_000;
+const QUERY_ATTEMPTS = 2;
 const MAX_QUESTION_LENGTH = 500;
 const RATE_LIMIT = 40;
 const RATE_WINDOW_MS = 60 * 60 * 1000;
@@ -145,7 +149,7 @@ Rules about the data:
 
 Rules about the query:
 - One SELECT statement. No semicolons, no comments, no temp tables, no writes.
-- Always include TOP (${MAX_ROWS + 1}).
+- Always include TOP (${MAX_ROWS + 1}), in each SELECT of a UNION too.
 - Give every computed column a readable alias, because the alias becomes the column header.
 - When the answer is one or a few figures, return exactly one row. A window function
   like PERCENTILE_CONT ... OVER () repeats on every row, so wrap it in SELECT DISTINCT.
@@ -158,12 +162,13 @@ Pick a display:
 
 Write "title" as a short heading. Never state a figure yourself, the query produces it.`;
 
-// 429, 503 or a dropped connection mean the model is busy, not that the question is wrong.
+// 429, 503, 504 or a dropped connection mean the model is busy, not that the question is wrong.
 const modelBusy = (error: unknown): boolean => {
   const status = (error as { status?: number })?.status;
   return (
     status === 429 ||
     status === 503 ||
+    status === 504 ||
     (error instanceof TypeError && error.message === 'fetch failed')
   );
 };
@@ -171,15 +176,17 @@ const modelBusy = (error: unknown): boolean => {
 // Each question stands alone. Moves to the next model only while one is busy.
 async function planQuery(
   apiKey: string,
+  schema: string,
   question: string,
 ): Promise<{ plan: QueryPlan; totalTokens: number; model: string }> {
   const client = new GoogleGenAI({ apiKey });
   const generationConfig = {
-    systemInstruction: instructions(await getSchema(), seattleToday()),
+    systemInstruction: instructions(schema, seattleToday()),
     responseMimeType: 'application/json',
     responseSchema: RESPONSE_SCHEMA,
     // Low thinking keeps answers to a few seconds instead of up to 30.
     thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+    httpOptions: { timeout: MODEL_TIMEOUT_MS },
   };
 
   let busy: unknown;
@@ -213,6 +220,19 @@ async function planQuery(
   throw busy;
 }
 
+// A query the checker or the database refused, which the model can often fix.
+const queryRefused = (error: unknown): error is Error =>
+  error instanceof SqlRejected || error instanceof sql.RequestError;
+
+// Quoted values are blanked, so no row data in a database error reaches Gemini.
+const retryPrompt = (question: string, failed: string, error: Error): string =>
+  `${question}
+
+Your last query failed:
+${failed}
+Reason: ${error.message.replace(/'[^']*'/g, "'?'")}
+Write a corrected query.`;
+
 // ─── Handler ──────────────────────────────────────────────────────────────────
 
 const fail = (
@@ -241,17 +261,26 @@ const askData = async (
   if (problem) return fail(400, problem);
 
   // Wake the database first, so a sleeping one costs no question and no Gemini call.
+  let schema: string;
   try {
     await checkConnection();
+    schema = await getSchema();
   } catch (error) {
     if (error instanceof DatabaseAsleep) {
       context.warn('Database not answering', error.cause);
       return {
         status: 503,
-        jsonBody: { error: 'The database is starting up. Try again in a moment.', waking: true },
+        jsonBody: {
+          error: 'The database is starting up. Try again in a moment.',
+          waking: true,
+        },
       };
     }
     context.error('AskData connection failed', error);
+    return fail(500, 'Ask the data is not configured.');
+  }
+  if (!schema) {
+    context.error('The Ask the Data login can see no tables');
     return fail(500, 'Ask the data is not configured.');
   }
 
@@ -264,32 +293,45 @@ const askData = async (
   let generated = '';
 
   try {
-    const { plan, totalTokens, model } = await planQuery(apiKey, question);
-    generated = plan.sql;
+    let prompt = question;
+    let totalTokens = 0;
+    for (let attempt = 1; ; attempt++) {
+      const planned = await planQuery(apiKey, schema, prompt);
+      const { plan, model } = planned;
+      totalTokens += planned.totalTokens;
+      generated = plan.sql;
 
-    const statement = validateSql(generated);
-    const result = await runQuery(statement);
+      try {
+        const statement = validateSql(generated);
+        const result = await runQuery(statement);
 
-    context.log('AskData_Query', {
-      display: plan.display,
-      rowCount: result.rows.length,
-      durationMs: Date.now() - startedAt,
-      totalTokens,
-      model,
-    });
+        context.log('AskData_Query', {
+          display: plan.display,
+          rowCount: result.rows.length,
+          durationMs: Date.now() - startedAt,
+          totalTokens,
+          model,
+          attempt,
+        });
 
-    return {
-      status: 200,
-      jsonBody: {
-        ...plan,
-        sql: statement,
-        model,
-        totalTokens,
-        questionsUsed,
-        questionLimit: RATE_LIMIT,
-        ...result,
-      },
-    };
+        return {
+          status: 200,
+          jsonBody: {
+            ...plan,
+            sql: statement,
+            model,
+            totalTokens,
+            questionsUsed,
+            questionLimit: RATE_LIMIT,
+            ...result,
+          },
+        };
+      } catch (error) {
+        if (attempt === QUERY_ATTEMPTS || !queryRefused(error)) throw error;
+        context.warn('AskData query refused, asking again', error);
+        prompt = retryPrompt(question, generated, error);
+      }
+    }
   } catch (error) {
     context.error('AskData failed', error);
     // The rejected query goes back too, so the user can see what was refused.

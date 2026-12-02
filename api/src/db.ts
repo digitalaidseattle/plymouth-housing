@@ -118,23 +118,28 @@ export async function getSchema(): Promise<string> {
 const BANNED =
   /--|\/\*|\b(INSERT|UPDATE|DELETE|MERGE|INTO|WAITFOR|OPENROWSET|OPENQUERY|OPENDATASOURCE|EXEC|EXECUTE|GRANT|REVOKE|SHUTDOWN|WHILE|DECLARE|BEGIN|GOTO|CREATE|ALTER|DROP|TRUNCATE|DBCC|KILL|xp_\w+|sp_\w+)\b/i;
 const TABLE_REF =
-  /\b(?:FROM|JOIN)\s+((?:\[[^\]]+\]|\w+)(?:\s*\.\s*(?:\[[^\]]+\]|\w+))*)/gi;
+  /\b(?:FROM|JOIN|APPLY)\s+((?:\[[^\]]+\]|"[^"]+"|\w+)(?:\s*\.\s*(?:\[[^\]]+\]|"[^"]+"|\w+))*)/gi;
 const CTE_NAME = /(?:\bWITH|,)\s*(\[[^\]]+\]|\w+)\s+AS\s*\(/gi;
+const FROM_CLAUSE =
+  /\bFROM\b(.*?)(?=\b(?:WHERE|GROUP|ORDER|HAVING|UNION|EXCEPT|INTERSECT)\b|$)/gis;
+const ROW_LIMIT = /^(?:ALL\s+|DISTINCT\s+)?TOP\s+(\d+)\b(?!\s*PERCENT\b)/i;
 
-const unbracket = (name: string): string => name.trim().replace(/^\[|\]$/g, '');
+const unbracket = (name: string): string =>
+  name.trim().replace(/^[["]|["\]]$/g, '');
 
 function reject(reason: string): never {
   throw new SqlRejected(reason);
 }
 
 function checkTableReferences(statement: string): void {
-  // What the statement may name: the allowlist, plus any CTE it declares itself.
-  const known = new Set(ALLOWED_TABLES.map((table) => table.toLowerCase()));
-  for (const [, name] of statement.matchAll(CTE_NAME)) {
-    known.add(unbracket(name).toLowerCase());
+  const allowed = new Set(ALLOWED_TABLES.map((table) => table.toLowerCase()));
+  // Where each CTE is declared. A CTE only exists for text after that point.
+  const ctes = new Map<string, number>();
+  for (const { 1: name, index } of statement.matchAll(CTE_NAME)) {
+    ctes.set(unbracket(name).toLowerCase(), index);
   }
 
-  for (const [, reference] of statement.matchAll(TABLE_REF)) {
+  for (const { 1: reference, index } of statement.matchAll(TABLE_REF)) {
     const parts = reference.split('.').map(unbracket);
     if (parts.length > 2) reject(`"${reference}" reaches another database.`);
     if (parts.length === 2 && parts[0].toLowerCase() !== 'dbo') {
@@ -142,8 +147,49 @@ function checkTableReferences(statement: string): void {
     }
 
     const table = parts[parts.length - 1];
-    if (!known.has(table.toLowerCase())) {
+    // A CTE only stands in for an unqualified name. dbo.Users is the real table.
+    const declaredAt = ctes.get(table.toLowerCase());
+    const isCte =
+      parts.length === 1 && declaredAt !== undefined && declaredAt < index;
+    if (!allowed.has(table.toLowerCase()) && !isCte) {
       reject(`Table "${table}" is off limits.`);
+    }
+  }
+}
+
+// Each bracket level's own text, innermost first and the whole statement last.
+// Strings and quoted names are emptied, so nothing inside one is read as syntax.
+function levels(statement: string): string[] {
+  let text = statement
+    .replace(/'(?:[^']|'')*'|\[[^\]]*\]|"[^"]*"/g, (quoted) =>
+      quoted[0] === "'" ? "''" : '[]',
+    )
+    .replace(/\bTOP\s*\(\s*(\d+)\s*\)/gi, 'TOP $1');
+  const found: string[] = [];
+  for (let previous = ''; text !== previous;) {
+    previous = text;
+    text = text.replace(/\(([^()]*)\)/g, (_, inside: string) => {
+      found.push(inside);
+      return ' # ';
+    });
+  }
+  return [...found, text];
+}
+
+// A comma join slips its second table past TABLE_REF, and a query without TOP
+// loads every row into memory before the cut to MAX_ROWS.
+function checkShape(statement: string): void {
+  const all = levels(statement);
+  for (const level of all) {
+    for (const [, clause] of level.matchAll(FROM_CLAUSE)) {
+      if (clause.includes(',')) reject('Join tables with JOIN, not commas.');
+    }
+  }
+
+  for (const select of all[all.length - 1].split(/\bSELECT\b/i).slice(1)) {
+    const top = ROW_LIMIT.exec(select.trim());
+    if (!top || Number(top[1]) > MAX_ROWS + 1) {
+      reject(`The query needs TOP (${MAX_ROWS + 1}).`);
     }
   }
 }
@@ -163,18 +209,27 @@ export function validateSql(generated: string): string {
   if (banned) reject(`"${banned[0]}" is not allowed.`);
 
   checkTableReferences(statement);
+  checkShape(statement);
   return statement;
 }
 
 // ─── Query ────────────────────────────────────────────────────────────────────
 
-// Values go straight into a table cell or a CSV. A date column stays a plain day,
-// and a timestamp shows in Seattle time, dropping the clock at midnight.
-function formatCell(value: unknown, isDate: boolean): Cell {
+interface Column {
+  name: string;
+  type: unknown;
+}
+
+// Values go straight into a table cell or a CSV. A date stays a plain day, a time
+// stays as stored, and a timestamp shows in Seattle time, dropping the clock at midnight.
+function formatCell(value: unknown, type: unknown): Cell {
   if (value === null || value === undefined) return '';
   if (typeof value === 'number') return value;
+  // mssql returns bigint as a string.
+  if (type === sql.BigInt) return Number(value);
   if (!(value instanceof Date)) return String(value);
-  if (isDate) return value.toISOString().slice(0, 10);
+  if (type === sql.Date) return value.toISOString().slice(0, 10);
+  if (type === sql.Time) return value.toISOString().slice(11, 16);
 
   const local = value
     .toLocaleString('sv-SE', { timeZone: 'America/Los_Angeles' })
@@ -185,19 +240,20 @@ function formatCell(value: unknown, isDate: boolean): Cell {
 /** Runs a statement that validateSql has already accepted. */
 export async function runQuery(statement: string): Promise<QueryResult> {
   const pool = await getPool();
-  const { recordset } = await pool.request().query(statement);
-  const metadata = recordset?.columns ?? {};
-  const columns = Object.keys(metadata);
-  const rows = recordset ?? [];
+  const request = pool.request();
+  // Rows as arrays, so two columns with the same name both come back.
+  request.arrayRowMode = true;
+  const result = await request.query(statement);
+  const columns =
+    (result as unknown as { columns?: Column[][] }).columns?.[0] ?? [];
+  const rows = (result.recordset ?? []) as unknown as unknown[][];
 
   return {
-    columns,
+    columns: columns.map((column) => column.name),
     rows: rows
       .slice(0, MAX_ROWS)
       .map((row) =>
-        columns.map((column) =>
-          formatCell(row[column], metadata[column].type === sql.Date),
-        ),
+        row.map((value, index) => formatCell(value, columns[index]?.type)),
       ),
     truncated: rows.length > MAX_ROWS,
   };

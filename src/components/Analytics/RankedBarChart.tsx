@@ -38,7 +38,7 @@ const RankedBarChart: React.FC<RankedBarChartProps> = ({
       >
         <Typography variant="h5">{title}</Typography>
         {/* A generated title can run the width of the card, so the column name
-              holds its place and the title wraps instead. */}
+          holds its place and the title wraps instead. */}
         <Typography
           sx={{
             typography: 'body2',

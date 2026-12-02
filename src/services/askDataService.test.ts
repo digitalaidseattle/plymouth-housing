@@ -61,6 +61,15 @@ describe('askData', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  test('does not retry a 5xx that is not JSON', async () => {
+    fetchMock.mockResolvedValue(reply(504));
+
+    await expect(askData('q')).rejects.toThrow(
+      'Could not reach the assistant.',
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   test('gives up after the last attempt', async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'));
 

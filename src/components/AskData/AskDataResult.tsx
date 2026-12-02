@@ -10,6 +10,7 @@ import DataTable from '../Analytics/DataTable';
 import RankedBarChart from '../Analytics/RankedBarChart';
 
 const EMPTY = 'No rows matched';
+const MAX_BARS = 15;
 
 // The model proposes a display; a result shape that cannot carry it falls back to a table.
 const resolveDisplay = ({
@@ -25,6 +26,7 @@ const resolveDisplay = ({
     !truncated &&
     columns.length === 2 &&
     rows.length > 0 &&
+    rows.length <= MAX_BARS &&
     rows.every((row) => typeof row[1] === 'number' && row[1] >= 0)
   )
     return 'bar';

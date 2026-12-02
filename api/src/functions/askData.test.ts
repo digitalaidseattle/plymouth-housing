@@ -15,7 +15,9 @@ const database = vi.hoisted(() => ({
 }));
 
 vi.mock('@azure/functions', () => ({
-  app: { http: (name: string, options: any) => (handlers[name] = options.handler) },
+  app: {
+    http: (name: string, options: any) => (handlers[name] = options.handler),
+  },
 }));
 vi.mock('@google/genai', () => ({
   GoogleGenAI: class {
@@ -26,24 +28,39 @@ vi.mock('@google/genai', () => ({
 }));
 vi.mock('mssql', () => ({
   default: {
+    RequestError: class extends Error {},
     ConnectionPool: class {
       on = () => this;
       connect = () =>
         database.wrongPassword
-          ? Promise.reject(new Error("Login failed for user 'analytics_reader'."))
+          ? Promise.reject(
+              new Error("Login failed for user 'analytics_reader'."),
+            )
           : database.asleep
             ? Promise.reject(new Error('asleep'))
             : Promise.resolve(this);
-      request = () => ({
-        query: () =>
-          database.asleep
-            ? Promise.reject(new Error('asleep'))
-            : Promise.resolve({
-                recordset: [
-                  { TABLE_NAME: 'Items', COLUMN_NAME: 'id', DATA_TYPE: 'int' },
-                ],
-              }),
-      });
+      request = () => {
+        const request = {
+          arrayRowMode: false,
+          query: () =>
+            database.asleep
+              ? Promise.reject(new Error('asleep'))
+              : Promise.resolve(
+                  request.arrayRowMode
+                    ? { recordset: [[1]], columns: [[{ name: 'n' }]] }
+                    : {
+                        recordset: [
+                          {
+                            TABLE_NAME: 'Items',
+                            COLUMN_NAME: 'id',
+                            DATA_TYPE: 'int',
+                          },
+                        ],
+                      },
+                ),
+        };
+        return request;
+      };
     },
   },
 }));
@@ -78,7 +95,11 @@ test('a sleeping database answers 503 waking and never reaches Gemini', async ()
 test('a database that pauses after a cached schema still answers 503 waking', async () => {
   database.asleep = false;
   generateContent.mockResolvedValue({
-    text: JSON.stringify({ sql: 'SELECT 1 AS n', display: 'number', title: 'One' }),
+    text: JSON.stringify({
+      sql: 'SELECT TOP (501) 1 AS n',
+      display: 'number',
+      title: 'One',
+    }),
   });
   expect((await ask()).response.status).toBe(200);
   expect(generateContent).toHaveBeenCalledTimes(1);
@@ -96,10 +117,38 @@ test('a dropped connection to Gemini moves on to the next model', async () => {
   generateContent
     .mockRejectedValueOnce(new TypeError('fetch failed'))
     .mockResolvedValueOnce({
-      text: JSON.stringify({ sql: 'SELECT 1 AS n', display: 'number', title: 'One' }),
+      text: JSON.stringify({
+        sql: 'SELECT TOP (501) 1 AS n',
+        display: 'number',
+        title: 'One',
+      }),
     });
 
   expect((await ask()).response.status).toBe(200);
+});
+
+test('a refused query is sent back to Gemini once for a fix', async () => {
+  database.asleep = false;
+  generateContent.mockReset();
+  generateContent
+    .mockResolvedValueOnce({
+      text: JSON.stringify({
+        sql: 'SELECT 1 AS n',
+        display: 'number',
+        title: 'One',
+      }),
+    })
+    .mockResolvedValueOnce({
+      text: JSON.stringify({
+        sql: 'SELECT TOP (501) 1 AS n',
+        display: 'number',
+        title: 'One',
+      }),
+    });
+
+  expect((await ask()).response.status).toBe(200);
+  expect(generateContent).toHaveBeenCalledTimes(2);
+  expect(generateContent.mock.calls[1][0].contents).toContain('needs TOP');
 });
 
 test('a wrong database password is not reported as the database waking', async () => {

@@ -28,8 +28,7 @@ export async function askData(
       // No response.
     }
 
-    const sleeping =
-      !response || body?.waking || (response.status >= 500 && !body);
+    const sleeping = !response || body?.waking;
     if (!sleeping) {
       if (!response!.ok) {
         // The rejected query comes back so the user can see what was refused.

@@ -107,6 +107,8 @@ script with `pwsh`:
 $env:DATABASE_CONNECTION_STRING = 'Server=localhost,1433;Database=Inventory;User Id=sa;Password=<your sa password>;TrustServerCertificate=True;'
 $env:ASK_DATA_PASSWORD = 'AskData-Local-ReadOn1yUser'
 pwsh -File ./database/bootstrap_db.ps1 -SeedDemoData -CreateAnalyticsUser
+
+sqlcmd -S "localhost,1433" -U analytics_reader -P "$env:ASK_DATA_PASSWORD" -d Inventory -C -Q "SELECT COUNT(*) FROM Residents;"
 ```
 
 **Works when:** the last command prints a number.

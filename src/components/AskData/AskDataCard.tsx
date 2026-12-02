@@ -10,6 +10,7 @@ import {
   Autocomplete,
   Box,
   Button,
+  CircularProgress,
   Collapse,
   Skeleton,
   Stack,
@@ -25,10 +26,7 @@ import {
 } from '@ant-design/icons';
 import { useAskData } from '../../hooks/useAskData';
 import usePersistentState from '../../hooks/usePersistentState';
-import {
-  ASK_DATA_SUGGESTED_QUESTIONS,
-  SETTINGS,
-} from '../../types/constants';
+import { ASK_DATA_SUGGESTED_QUESTIONS, SETTINGS } from '../../types/constants';
 import { downloadCsv } from '../../utils/csvExport';
 import PanelCard from '../Analytics/PanelCard';
 import AskDataResult from './AskDataResult';
@@ -173,7 +171,35 @@ const AskDataCard: React.FC = () => {
               </Typography>
             )}
 
-            {isLoading && <Skeleton variant="rounded" height={160} />}
+            {isLoading && (
+              <Box sx={{ position: 'relative', height: 160 }}>
+                <Skeleton
+                  variant="rounded"
+                  height="100%"
+                  sx={{ position: 'absolute', inset: 0 }}
+                />
+                <Stack
+                  direction="row"
+                  role="status"
+                  sx={{
+                    position: 'absolute',
+                    inset: 0,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 1.5,
+                    p: 2,
+                    textAlign: 'center',
+                  }}
+                >
+                  <CircularProgress size={20} />
+                  <Typography
+                    sx={{ typography: 'body2', color: 'text.secondary' }}
+                  >
+                    Finding the answer. This usually takes a few seconds.
+                  </Typography>
+                </Stack>
+              </Box>
+            )}
 
             {!isLoading && answer && (
               <Stack sx={{ gap: 2 }}>

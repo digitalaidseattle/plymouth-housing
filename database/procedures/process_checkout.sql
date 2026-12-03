@@ -7,7 +7,8 @@ CREATE PROCEDURE ProcessCheckout
     @message NVARCHAR(MAX) = NULL OUTPUT,
     @resident_id INT,
     @new_transaction_id UNIQUEIDENTIFIER,
-    @original_transaction_id UNIQUEIDENTIFIER = NULL
+    @original_transaction_id UNIQUEIDENTIFIER = NULL,
+    @expected_resident_id INT = NULL
 AS
 BEGIN
     SET NOCOUNT ON;
@@ -78,6 +79,8 @@ BEGIN
     BEGIN TRANSACTION
 
     BEGIN TRY
+        DECLARE @transaction_resident_id INT = @resident_id;
+
         -- Check if the transaction ID already exists
         IF EXISTS (SELECT 1 FROM Transactions WHERE id = @new_transaction_id)
         BEGIN
@@ -88,6 +91,43 @@ BEGIN
                 'Transaction with this ID already exists.' AS message;
             RETURN;
         END
+
+        -- Ensure the original checkout's resident has not changed.
+        IF @original_transaction_id IS NOT NULL
+        BEGIN
+            DECLARE @current_resident_id INT;
+
+            IF NOT EXISTS (
+                SELECT 1
+                FROM dbo.Transactions WITH (UPDLOCK, HOLDLOCK)
+                WHERE id = @original_transaction_id
+                    AND parent_transaction_id IS NULL
+            )
+            BEGIN
+                THROW 51004, 'Original checkout transaction not found.', 1;
+            END;
+
+            SELECT @current_resident_id = resident_id
+            FROM dbo.Transactions
+            WHERE id = @original_transaction_id
+                AND parent_transaction_id IS NULL;
+
+            IF @expected_resident_id IS NULL
+                AND @current_resident_id IS NOT NULL
+            BEGIN
+                THROW 51005, 'Expected resident ID is missing.', 1;
+            END;
+
+            IF (
+                @current_resident_id <> @expected_resident_id
+                OR (@current_resident_id IS NULL AND @expected_resident_id IS NOT NULL)
+            )
+            BEGIN
+                THROW 51006, 'Resident has changed. Please refresh and try again.', 1;
+            END;
+
+            SET @transaction_resident_id = @current_resident_id;
+        END;
 
         -- Update inventory
         UPDATE i
@@ -110,7 +150,7 @@ BEGIN
         EXEC LogTransaction
             @user_id = @user_id,
             @transaction_type = @transaction_type,
-            @resident_id = @resident_id,
+            @resident_id = @transaction_resident_id,
             @new_transaction_id = @new_transaction_id,
             @parent_transaction_id = @original_transaction_id;
 

@@ -311,13 +311,22 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
             originalResidentId ?? undefined,
           );
 
-          // Stop immediately if the item update failed.
-          // The resident update must not run after a failed item update.
-          result = validateCheckoutResponse(itemResponse);
+          // Stop if the item update fails.
+          const itemResult = validateCheckoutResponse(itemResponse);
 
-          // Remember the successfully submitted cart state for this transaction.
-          // This prevents the same item delta from being submitted again if
-          // the resident update fails and the user retries.
+          if (
+            isEditMode &&
+            itemResult.Status === 'Error' &&
+            itemResult.ErrorCode === 'DUPLICATE_TRANSACTION'
+          ) {
+            throw new Error(
+              'This item correction may already have been submitted. Please refresh and reopen the checkout before trying again.',
+            );
+          }
+
+          result = itemResult;
+
+          // Preserve the saved cart state to prevent duplicate item corrections on retry.
           if (isEditMode && originalTransactionId) {
             setEffectiveItemsByTransaction((prev) => ({
               ...prev,

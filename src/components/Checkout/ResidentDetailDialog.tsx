@@ -408,9 +408,9 @@ const ResidentDetailDialog = ({
               }
               if (reason === 'input') {
                 residentsHook.setNameInput(newInputValue);
-                residentsHook.setCurrentLastVisitDate(null);
 
                 if (!isEditMode) {
+                  residentsHook.setCurrentLastVisitDate(null);
                   setSelectedResidentId(null);
                 }
               }

@@ -97,22 +97,31 @@ BEGIN
         BEGIN
             DECLARE @current_resident_id INT;
 
-            SELECT @current_resident_id = resident_id
-            FROM dbo.Transactions WITH (UPDLOCK, HOLDLOCK)
-            WHERE id = @original_transaction_id
-                AND parent_transaction_id IS NULL;
-
-            IF @current_resident_id IS NULL
+            IF NOT EXISTS (
+                SELECT 1
+                FROM dbo.Transactions WITH (UPDLOCK, HOLDLOCK)
+                WHERE id = @original_transaction_id
+                    AND parent_transaction_id IS NULL
+            )
             BEGIN
                 THROW 51004, 'Original checkout transaction not found.', 1;
             END;
 
+            SELECT @current_resident_id = resident_id
+            FROM dbo.Transactions
+            WHERE id = @original_transaction_id
+                AND parent_transaction_id IS NULL;
+
             IF @expected_resident_id IS NULL
+                AND @current_resident_id IS NOT NULL
             BEGIN
                 THROW 51005, 'Expected resident ID is missing.', 1;
             END;
 
-            IF @current_resident_id <> @expected_resident_id
+            IF (
+                @current_resident_id <> @expected_resident_id
+                OR (@current_resident_id IS NULL AND @expected_resident_id IS NOT NULL)
+            )
             BEGIN
                 THROW 51006, 'Resident has changed. Please refresh and try again.', 1;
             END;

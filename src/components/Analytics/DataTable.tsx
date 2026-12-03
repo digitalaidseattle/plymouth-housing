@@ -25,10 +25,12 @@ interface DataTableProps<T> {
   action?: React.ReactNode;
   columns: Column<T>[];
   rows: T[];
-  getRowKey: (row: T) => React.Key;
+  getRowKey: (row: T, index: number) => React.Key;
   getRowHighlight?: (row: T) => boolean;
   emptyMessage: string;
   minWidth?: number;
+  // Leaves out the card frame, for a table that sits inside another card.
+  bare?: boolean;
 }
 
 const headerSx = { fontWeight: 'bold', whiteSpace: 'nowrap' };
@@ -44,6 +46,7 @@ const DataTable = <T,>({
   getRowHighlight,
   emptyMessage,
   minWidth = 650,
+  bare,
 }: DataTableProps<T>) => {
   const {
     page,
@@ -56,8 +59,8 @@ const DataTable = <T,>({
 
   const emptyRows = rowsPerPage - paginatedRows.length;
 
-  return (
-    <PanelCard>
+  const table = (
+    <>
       <Stack
         direction="row"
         sx={{
@@ -87,9 +90,9 @@ const DataTable = <T,>({
             </TableRow>
           </TableHead>
           <TableBody>
-            {paginatedRows.map((row) => (
+            {paginatedRows.map((row, index) => (
               <TableRow
-                key={getRowKey(row)}
+                key={getRowKey(row, index)}
                 sx={
                   getRowHighlight?.(row)
                     ? { backgroundColor: 'warning.lighter' }
@@ -129,8 +132,10 @@ const DataTable = <T,>({
         onPageChange={setPage}
         onRowsPerPageChange={changeRowsPerPage}
       />
-    </PanelCard>
+    </>
   );
+
+  return bare ? table : <PanelCard>{table}</PanelCard>;
 };
 
 export default DataTable;

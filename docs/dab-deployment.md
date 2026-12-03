@@ -18,6 +18,8 @@ Azure Files Storage
 
 When you replace `dab-config.json` in Azure Files, the container will use the new configuration after it's restarted. 
 
+> **Staging only:** an `nginx` container runs next to DAB and takes the traffic on port 8080, then passes it to DAB on 5000. Keep the ingress target port at `8080` and keep the `nginx` container, or the Ask the Data card stops working. See [ask-the-data-setup.md](ask-the-data-setup.md#on-staging).
+
 ## Prerequisites
 
 - Access to the **Azure Portal** ([portal.azure.com](https://portal.azure.com))

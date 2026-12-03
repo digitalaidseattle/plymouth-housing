@@ -40,6 +40,18 @@ vi.mock('../../services/residentService');
 vi.mock('../../components/History/CustomDateDialog', () => ({
   default: () => null,
 }));
+vi.mock('../../components/AskData/AskDataCard', () => ({
+  default: () => <div>Ask the Data</div>,
+}));
+
+const env = vi.hoisted(() => ({ value: 'development' as string }));
+
+vi.mock('../../types/constants', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../types/constants')>()),
+  get ENVIRONMENT() {
+    return env.value;
+  },
+}));
 
 const mockUser = {
   userId: '1',
@@ -188,6 +200,7 @@ const renderAnalytics = () =>
 describe('Analytics Page', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    env.value = 'development';
     // The page caches its fetches in session storage; each test starts cold.
     sessionStorage.clear();
     // Same transactions are returned for both the current and previous period
@@ -347,6 +360,17 @@ describe('Analytics Page', () => {
         vi.mocked(historyService.getCheckoutHistory).mock.calls.length,
       ).toBeGreaterThan(callsAfterFirstLoad),
     );
+  });
+
+  test('shows the Ask the Data card outside production', () => {
+    renderAnalytics();
+    expect(screen.getByText('Ask the Data')).toBeInTheDocument();
+  });
+
+  test('hides the Ask the Data card in production', () => {
+    env.value = 'production';
+    renderAnalytics();
+    expect(screen.queryByText('Ask the Data')).not.toBeInTheDocument();
   });
 
   test('shows an enabled Export button', async () => {

@@ -44,13 +44,14 @@ export type CheckoutCardProps = {
   addItemToCart: (
     item: CheckoutItemProp,
     quantity: number,
-    category: string,
+    categoryId: number,
   ) => void;
-  removeItemFromCart: (itemId: number, categoryName: string) => void;
+  removeItemFromCart: (itemId: number, categoryId: number) => void;
   removeButton: boolean;
   disableAdd?: boolean;
   categoryLimit: number;
   categoryName: string;
+  categoryId: number;
   checkoutType?: CheckoutType;
   checkoutHistory?: CheckoutHistoryItem[];
   // Name of the welcome-basket item currently in the cart (across all categories),
@@ -316,6 +317,22 @@ export type InventoryRow = {
   item_name: string;
   category_name: string;
   quantity: number;
+};
+
+// ─── Ask the Data ─────────────────────────────────────────────────────────────
+
+// The generated query and the rows it returned. Only the app ever sees the rows.
+export type AskDataAnswer = {
+  sql: string;
+  display: 'number' | 'bar' | 'table';
+  title: string;
+  columns: string[];
+  rows: (string | number)[][];
+  truncated: boolean;
+  model: string;
+  totalTokens: number;
+  questionsUsed: number;
+  questionLimit: number;
 };
 
 // ─── Context Types ────────────────────────────────────────────────────────────

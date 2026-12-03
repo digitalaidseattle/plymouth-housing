@@ -3,21 +3,29 @@
 #
 # This script creates the Inventory database and applies the SQL scripts from the database folder.
 #
-#   ./database/bootstrap_db.ps1                 schema and reference data
-#   ./database/bootstrap_db.ps1 -SeedDemoData   the same, plus analytics demo history
+#   ./database/bootstrap_db.ps1                        schema and reference data
+#   ./database/bootstrap_db.ps1 -SeedDemoData          the same, plus analytics demo history
+#   ./database/bootstrap_db.ps1 -CreateAnalyticsUser   the same, plus the Ask the Data login
 param(
-    # Local dev only: fictional residents and a year of checkout history, so the
-    # Admin Analytics page has something to show.
-    [switch]$SeedDemoData
+    # Local dev only: fictional residents and a year of checkout history.
+    [switch]$SeedDemoData,
+
+    # The read-only login the Ask the Data card connects as.
+    [switch]$CreateAnalyticsUser
 )
 Import-Module SqlServer -ErrorAction Stop
-
-# Opt-in, so a plain rebuild stays fast and never picks up fictional rows.
-$demoDataScript = 'analytics_demo_data.sql'
 
 if (-not $env:DATABASE_CONNECTION_STRING) {
     throw 'Please set $env:DATABASE_CONNECTION_STRING before running this script.'
 }
+
+# Checked now, so a missing password fails before a full rebuild rather than after.
+if ($CreateAnalyticsUser -and -not $env:ASK_DATA_PASSWORD) {
+    throw 'Please set $env:ASK_DATA_PASSWORD before running with -CreateAnalyticsUser.'
+}
+
+# Sits in data_seed with the reference data, but is skipped unless asked for.
+$demoDataScript = 'analytics_demo_data.sql'
 
 function Get-ConnectionStringForDatabase {
     param([string]$DatabaseName)
@@ -32,7 +40,9 @@ function Invoke-SqlScriptFile {
         [Parameter(Mandatory = $true)]
         [string]$FilePath,
         [Parameter(Mandatory = $true)]
-        [string]$ConnectionString
+        [string]$ConnectionString,
+        # sqlcmd variables, as "NAME=value", for scripts that take one.
+        [string[]]$Variables = @()
     )
 
     if (-not (Test-Path $FilePath)) {
@@ -40,8 +50,11 @@ function Invoke-SqlScriptFile {
         return
     }
 
+    $options = @{}
+    if ($Variables.Count -gt 0) { $options['Variable'] = $Variables }
+
     Write-Host "- running $FilePath" -ForegroundColor Blue
-    Invoke-Sqlcmd -InputFile $FilePath -ConnectionString $ConnectionString -QueryTimeout 600 -Verbose -ErrorAction Stop
+    Invoke-Sqlcmd -InputFile $FilePath -ConnectionString $ConnectionString -QueryTimeout 600 -Verbose -ErrorAction Stop @options
     Write-Host "    - done"
 }
 
@@ -81,6 +94,12 @@ try {
     if ($SeedDemoData) {
         Write-Host "Seeding analytics demo data" -ForegroundColor Green
         Invoke-SqlScriptFile -FilePath "./database/data_seed/$demoDataScript" -ConnectionString $inventoryConnectionString
+    }
+
+    if ($CreateAnalyticsUser) {
+        # Last, because it grants SELECT on tables that have to exist first.
+        Write-Host "Creating the read-only analytics login" -ForegroundColor Green
+        Invoke-SqlScriptFile -FilePath "./database/create_analytics_db_user.sql" -ConnectionString $masterConnectionString -Variables @("ASK_DATA_PASSWORD=$($env:ASK_DATA_PASSWORD)")
     }
 
     Write-Host "All done."

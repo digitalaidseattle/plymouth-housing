@@ -180,6 +180,12 @@ const Analytics: React.FC<AnalyticsProps> = ({ onError }) => {
       caption: 'Total item count across all checkouts',
     },
     {
+      label: 'Items Added',
+      value: String(itemsAdded),
+      delta: percentChange(itemsAdded, previousItemsAdded),
+      caption: 'Total quantity added to inventory',
+    },
+    {
       label: 'Welcome Baskets',
       value: String(currentSummary.welcomeBaskets),
       delta: percentChange(
@@ -187,12 +193,6 @@ const Analytics: React.FC<AnalyticsProps> = ({ onError }) => {
         previousSummary.welcomeBaskets,
       ),
       caption: 'Baskets checked out in this range',
-    },
-    {
-      label: 'Items Added',
-      value: String(itemsAdded),
-      delta: percentChange(itemsAdded, previousItemsAdded),
-      caption: 'Total quantity added to inventory',
     },
   ];
 

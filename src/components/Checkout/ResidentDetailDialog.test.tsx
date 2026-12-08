@@ -1238,7 +1238,11 @@ describe('ResidentDetailDialog', () => {
       await selectVoucherBuilding();
 
       await waitFor(() => {
-        expect(screen.getByLabelText('Resident Name')).toHaveValue('John Doe');
+        expect(CheckoutAPICalls.getResidents).toHaveBeenCalledWith(mockUser, 99);
+        expect(screen.getByLabelText('Resident Name')).not.toBeDisabled();
+      });
+      fireEvent.change(screen.getByLabelText('Resident Name'), {
+        target: { value: 'John Doe' },
       });
 
       fireEvent.click(screen.getByRole('button', { name: /continue/i }));
@@ -1249,6 +1253,28 @@ describe('ResidentDetailDialog', () => {
           'John Doe',
           99,
         );
+      });
+    });
+
+    test('leaves the name empty, then fills it when a typed match is picked', async () => {
+      (CheckoutAPICalls.getUnitNumbers as Mock).mockResolvedValue(voucherUnits);
+      (CheckoutAPICalls.getResidents as Mock).mockResolvedValue(mockResidents);
+
+      renderWithVoucher();
+      await selectVoucherBuilding();
+
+      await waitFor(() => {
+        expect(CheckoutAPICalls.getResidents).toHaveBeenCalledWith(mockUser, 99);
+        expect(screen.getByLabelText('Resident Name')).not.toBeDisabled();
+      });
+      const nameField = screen.getByLabelText('Resident Name');
+      expect(nameField).toHaveValue('');
+
+      fireEvent.change(nameField, { target: { value: 'Jane' } });
+      fireEvent.click(await screen.findByText(/Jane Smith - Last visit/));
+
+      await waitFor(() => {
+        expect(nameField).toHaveValue('Jane Smith');
       });
     });
 

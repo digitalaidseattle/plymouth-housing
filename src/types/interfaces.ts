@@ -297,6 +297,7 @@ export type AnalyticsSummary = {
   residentsServed: number;
   checkouts: number;
   itemsCheckedOut: number;
+  welcomeBaskets: number;
   activeDays: number;
   avgCheckoutsPerActiveDay: number;
   rangeDays: number;

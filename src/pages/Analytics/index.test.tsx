@@ -107,7 +107,7 @@ const mockCurrentTransactions: CheckoutTransaction[] = [
     item_type: 'general',
     total_quantity: 5,
     welcome_basket_item_id: null,
-    welcome_basket_quantity: null,
+    welcome_basket_quantity: 4,
     is_edited: false,
   },
 ];
@@ -244,6 +244,9 @@ describe('Analytics Page', () => {
 
     const itemsTile = await findTileCard('Items Checked Out');
     expect(within(itemsTile).getByText('10')).toBeInTheDocument();
+
+    const basketsTile = await findTileCard('Welcome Baskets');
+    expect(within(basketsTile).getByText('4')).toBeInTheDocument();
   });
 
   test('totals only InventoryAdd quantity in the Items Added tile', async () => {

@@ -38,6 +38,10 @@ export const summarizeCheckouts = (
     residentsServed: new Set(transactions.map((t) => t.resident_id)).size,
     checkouts,
     itemsCheckedOut: transactions.reduce((sum, t) => sum + t.total_quantity, 0),
+    welcomeBaskets: transactions.reduce(
+      (sum, t) => sum + (t.welcome_basket_quantity ?? 0),
+      0,
+    ),
     activeDays,
     avgCheckoutsPerActiveDay: activeDays === 0 ? 0 : checkouts / activeDays,
     rangeDays,

@@ -87,10 +87,22 @@ describe('summarizeCheckouts', () => {
       residentsServed: 0,
       checkouts: 0,
       itemsCheckedOut: 0,
+      welcomeBaskets: 0,
       activeDays: 0,
       avgCheckoutsPerActiveDay: 0,
       rangeDays: 1,
     });
+  });
+
+  test('sums welcome basket quantities, treating null as zero', () => {
+    const transactions = [
+      makeTransaction({ transaction_id: 'txn-1' }),
+      makeTransaction({ transaction_id: 'txn-2', welcome_basket_quantity: 2 }),
+      makeTransaction({ transaction_id: 'txn-3', welcome_basket_quantity: 3 }),
+    ];
+    const { startDate, endDate } = localDateRange([2025, 0, 1]);
+    const result = summarizeCheckouts(transactions, startDate, endDate);
+    expect(result.welcomeBaskets).toBe(5);
   });
 
   test('counts distinct residents, checkouts, and total items', () => {

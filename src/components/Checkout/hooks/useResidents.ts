@@ -7,6 +7,7 @@
 import { useState, useEffect } from 'react';
 import { Unit, ClientPrincipal, ResidentNameOption } from '../../../types/interfaces';
 import { getResidents, getLastResidentVisit } from '../../../services/residentService';
+import { SPECIAL_UNITS } from '../../../types/constants';
 
 export const useResidents = (
     user: ClientPrincipal | null,
@@ -71,8 +72,10 @@ export const useResidents = (
 
                     setExistingResidents(residentsWithDates);
                     
-                    // If initialResidentName is provided, find and use that resident; otherwise use last
-                    let residentToUse = residentsWithDates[residentsWithDates.length - 1];
+                    // If initialResidentName is provided, find and use that resident; otherwise use last (none for voucher)
+                    const isVoucherUnit = selectedUnit.unit_number.trim().toLowerCase() === SPECIAL_UNITS.VOUCHER;
+                    let residentToUse: (typeof residentsWithDates)[number] | undefined =
+                        isVoucherUnit ? undefined : residentsWithDates[residentsWithDates.length - 1];
                     if (initialResidentName) {
                         const matchedResident = residentsWithDates.find(
                             (r) => r.name.toLowerCase() === initialResidentName.toLowerCase()
@@ -82,8 +85,10 @@ export const useResidents = (
                         }
                     }
                     
-                    setNameInput(residentToUse.name);
-                    setCurrentLastVisitDate(residentToUse.lastVisitDate || null);
+                    if (residentToUse) {
+                        setNameInput(residentToUse.name);
+                        setCurrentLastVisitDate(residentToUse.lastVisitDate || null);
+                    }
                 } else {
                     setExistingResidents([]);
                     setNameInput('');

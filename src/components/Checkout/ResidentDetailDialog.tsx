@@ -307,6 +307,7 @@ const ResidentDetailDialog = ({
               }
             }}
             filterOptions={(options, params) => {
+              if (isVoucher && !params.inputValue) return [];
               const filtered = residentNameFilter(options, params);
               return filtered;
             }}

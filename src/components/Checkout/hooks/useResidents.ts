@@ -4,7 +4,7 @@
  *  @copyright 2026 Digital Aid Seattle
  *
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Unit, ClientPrincipal, ResidentNameOption } from '../../../types/interfaces';
 import { getResidents, getLastResidentVisit } from '../../../services/residentService';
 import { SPECIAL_UNITS } from '../../../types/constants';
@@ -17,6 +17,7 @@ export const useResidents = (
 ) => {
     const [existingResidents, setExistingResidents] = useState<ResidentNameOption[]>([]);
     const [nameInput, setNameInput] = useState<string>(initialResidentName ?? '');
+    const pendingInitialNameRef = useRef(initialResidentName);
     const [currentLastVisitDate, setCurrentLastVisitDate] = useState<string | null>(initialLastVisitDate ?? null);
     const [isLoadingResidents, setIsLoadingResidents] = useState(false);
     const [apiError, setApiError] = useState('');
@@ -52,7 +53,7 @@ export const useResidents = (
         const fetchResidents = async () => {
             if (!selectedUnit?.id) {
                 setExistingResidents([]);
-                if (!initialResidentName) setNameInput('');
+                if (!pendingInitialNameRef.current) setNameInput('');
                 setCurrentLastVisitDate(initialLastVisitDate ?? null);
                 setIsLoadingResidents(false);
                 setApiError('');
@@ -72,13 +73,13 @@ export const useResidents = (
 
                     setExistingResidents(residentsWithDates);
                     
-                    // If initialResidentName is provided, find and use that resident; otherwise use last (none for voucher)
+                    const initialName = pendingInitialNameRef.current;
                     const isVoucherUnit = selectedUnit.unit_number.trim().toLowerCase() === SPECIAL_UNITS.VOUCHER;
-                    let residentToUse: (typeof residentsWithDates)[number] | undefined =
+                    let residentToUse: ResidentNameOption | undefined =
                         isVoucherUnit ? undefined : residentsWithDates[residentsWithDates.length - 1];
-                    if (initialResidentName) {
+                    if (initialName) {
                         const matchedResident = residentsWithDates.find(
-                            (r) => r.name.toLowerCase() === initialResidentName.toLowerCase()
+                            (r) => r.name.toLowerCase() === initialName.toLowerCase()
                         );
                         if (matchedResident) {
                             residentToUse = matchedResident;
@@ -107,6 +108,7 @@ export const useResidents = (
                 }
             } finally {
                 if (!cancelled) {
+                    pendingInitialNameRef.current = undefined;
                     setIsLoadingResidents(false);
                     document.body.style.cursor = 'default';
                 }
@@ -114,7 +116,7 @@ export const useResidents = (
         };
         fetchResidents();
         return () => { cancelled = true; };
-    }, [user, selectedUnit, initialResidentName, initialLastVisitDate]);
+    }, [user, selectedUnit, initialLastVisitDate]);
 
     return {
         existingResidents,

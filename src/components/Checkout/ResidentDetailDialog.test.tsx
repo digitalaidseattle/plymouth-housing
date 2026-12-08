@@ -1239,6 +1239,7 @@ describe('ResidentDetailDialog', () => {
 
       await waitFor(() => {
         expect(CheckoutAPICalls.getResidents).toHaveBeenCalledWith(mockUser, 99);
+        expect(screen.getByLabelText('Resident Name')).not.toBeDisabled();
       });
       fireEvent.change(screen.getByLabelText('Resident Name'), {
         target: { value: 'John Doe' },
@@ -1264,6 +1265,7 @@ describe('ResidentDetailDialog', () => {
 
       await waitFor(() => {
         expect(CheckoutAPICalls.getResidents).toHaveBeenCalledWith(mockUser, 99);
+        expect(screen.getByLabelText('Resident Name')).not.toBeDisabled();
       });
       const nameField = screen.getByLabelText('Resident Name');
       expect(nameField).toHaveValue('');

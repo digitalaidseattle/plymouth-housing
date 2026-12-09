@@ -185,6 +185,15 @@ const Analytics: React.FC<AnalyticsProps> = ({ onError }) => {
       delta: percentChange(itemsAdded, previousItemsAdded),
       caption: 'Total quantity added to inventory',
     },
+    {
+      label: 'Welcome Baskets',
+      value: String(currentSummary.welcomeBaskets),
+      delta: percentChange(
+        currentSummary.welcomeBaskets,
+        previousSummary.welcomeBaskets,
+      ),
+      caption: 'Baskets checked out in this range',
+    },
   ];
 
   const handleBuildingChange = (value: number | 'all') => {

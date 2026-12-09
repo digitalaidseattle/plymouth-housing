@@ -21,6 +21,7 @@ import {
   CategoryProps,
   CheckoutItemProp,
   EditTransactionState,
+  InventoryResult,
   ResidentInfo,
 } from '../../types/interfaces';
 import { WELCOME_BASKET_ITEMS, SETTINGS } from '../../types/constants';
@@ -28,9 +29,11 @@ import { UserContext } from '../contexts/UserContext';
 import {
   processGeneralItems,
   processWelcomeBasket,
+  updateCheckoutResident,
 } from '../../services/checkoutService';
-import { computeCartDeltas } from '../../utils/transactionUtils';
 import CategorySection from './CategorySection';
+import { USER_ROLES } from '../../types/constants';
+import { getRole } from '../../utils/userUtils';
 
 type CheckoutDialogProps = {
   open: boolean;
@@ -51,6 +54,69 @@ type CheckoutDialogProps = {
   onError: (message: string) => void;
   editTransaction?: EditTransactionState;
   onCancelEdits?: () => void;
+  onChangeResident?: () => void;
+};
+
+const validateCheckoutResponse = (response: unknown): InventoryResult => {
+  if (
+    typeof response !== 'object' ||
+    response === null ||
+    !('value' in response) ||
+    !Array.isArray(response.value) ||
+    response.value.length === 0
+  ) {
+    throw new Error(
+      'Invalid response format from server (missing result data).',
+    );
+  }
+
+  const result: unknown = response.value[0];
+
+  if (
+    typeof result !== 'object' ||
+    result === null ||
+    !('Status' in result) ||
+    typeof result.Status !== 'string'
+  ) {
+    throw new Error(
+      'Invalid response format from server (malformed result).',
+    );
+  }
+
+  const validatedResult: InventoryResult = {
+    Status: result.Status,
+    ErrorCode:
+      'ErrorCode' in result && typeof result.ErrorCode === 'string'
+        ? result.ErrorCode
+        : undefined,
+    message:
+      'message' in result && typeof result.message === 'string'
+        ? result.message
+        : undefined,
+  };
+
+  // Treat duplicate transactions as an accepted result,
+  // preserving the existing duplicate-transaction handling.
+  if (
+    validatedResult.Status !== 'Success' &&
+    !(
+      validatedResult.Status === 'Error' &&
+      validatedResult.ErrorCode === 'DUPLICATE_TRANSACTION'
+    )
+  ) {
+    if (validatedResult.Status === 'Error') {
+      throw new Error(
+        validatedResult.message ||
+          'Checkout failed (server returned error with no message).',
+      );
+    }
+
+    throw new Error(
+      `Unexpected response status: ${validatedResult.Status || 'undefined'}`,
+    );
+  }
+
+  return validatedResult;
 };
 
 export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
@@ -68,11 +134,14 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
   onError,
   editTransaction,
   onCancelEdits,
+  onChangeResident,
 }) => {
   const { user, loggedInUserId } = useContext(UserContext);
   const isEditMode = !!editTransaction;
   const originalTransactionId =
     editTransaction?.originalTransaction?.transaction_id ?? null;
+  const originalResidentId =
+    editTransaction?.originalTransaction?.resident_id ?? null;
   const [originalCheckoutItems, setOriginalCheckoutItems] = useState<
     CategoryProps[]
   >([]);
@@ -81,6 +150,13 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
     () => checkoutItems.flatMap((item) => item.items),
     [checkoutItems],
   );
+  const [effectiveItemsByTransaction, setEffectiveItemsByTransaction] =
+  useState<Record<string, CheckoutItemProp[]>>({});
+  const effectiveItems = originalTransactionId
+  ? effectiveItemsByTransaction[originalTransactionId] ??
+    editTransaction?.effectiveItems ??
+    []
+  : editTransaction?.effectiveItems ?? [];
   const [isProcessing, setIsProcessing] = useState(false);
   const categoryLimitErrors = useMemo(
     () => checkoutItems.filter((c) => c.categoryCount > c.checkout_limit),
@@ -96,17 +172,35 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
   const categoryLimitExceeded = categoryLimitErrors.length > 0;
   const [transactionId, setTransactionId] = useState<string | null>(null);
 
+  const isAdmin = getRole(user) === USER_ROLES.ADMIN;
+
   // Snapshot cart state once when dialog opens. checkoutItems is intentionally excluded
   useEffect(() => {
     if (open) {
-      setOriginalCheckoutItems([...checkoutItems]);  
+      setOriginalCheckoutItems([...checkoutItems]);
       setTransactionId(crypto.randomUUID());
       setStatusMessage('');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const hasChanges = isEditMode && computeCartDeltas(cartItems, editTransaction?.effectiveItems).length > 0;
+  const hasItemChanges = isEditMode && (() => {
+    const effectiveItemsMap = new Map(
+      effectiveItems.map((item) => [item.id, item]),
+    );
+
+    return cartItems.some(
+      (item) => item.quantity !== (effectiveItemsMap.get(item.id)?.quantity ?? 0),
+    ) || effectiveItems.some(
+      (item) => !cartItems.some((cartItem) => cartItem.id === item.id),
+    );
+  })();
+
+  const hasResidentChanges =
+    isEditMode &&
+    residentInfo.id !== editTransaction?.originalTransaction?.resident_id;
+
+  const hasChanges = hasItemChanges || hasResidentChanges;
 
   const handleCancel = () => {
     if (!isEditMode) {
@@ -138,7 +232,6 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
       }
 
       // In edit mode, compute deltas: (cart qty − current state qty) per item.
-      const effectiveItems = editTransaction?.effectiveItems ?? [];
       const effectiveItemsMap = new Map(
         effectiveItems.map((ei) => [ei.id, ei]),
       );
@@ -172,8 +265,8 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
         itemsToSubmit = cartItems;
       }
 
-      // In edit mode, if no changes were made, close without creating a transaction
-      if (isEditMode && itemsToSubmit.length === 0) {
+      // In edit mode, close only when neither items nor resident changed.
+      if (isEditMode && !hasChanges) {
         onClose();
         return;
       }
@@ -183,15 +276,19 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
       const isWelcomeBasket = cartItems.some((item) =>
         sheetSetIds.includes(item.id),
       );
-      let data = null;
+
+      let result: InventoryResult | null = null;
+
       if (isWelcomeBasket) {
         const sheetSetItem = cartItems.find((item) =>
           sheetSetIds.includes(item.id),
         );
+
         if (!sheetSetItem) {
           throw new Error('Please select a sheet set to continue.');
         }
-        data = await processWelcomeBasket(
+
+        const response = await processWelcomeBasket(
           transactionId,
           user,
           loggedInUserId,
@@ -199,35 +296,65 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
           residentInfo,
           originalTransactionId,
         );
+
+        result = validateCheckoutResponse(response);
       } else {
-        data = await processGeneralItems(
-          transactionId,
-          user,
-          loggedInUserId,
-          itemsToSubmit,
-          residentInfo,
-          originalTransactionId,
-        );
+        // Apply item changes first, if any.
+        if (itemsToSubmit.length > 0) {
+          const itemResponse = await processGeneralItems(
+            transactionId,
+            user,
+            loggedInUserId,
+            itemsToSubmit,
+            residentInfo,
+            originalTransactionId,
+            originalResidentId ?? undefined,
+          );
+
+          // Stop if the item update fails.
+          const itemResult = validateCheckoutResponse(itemResponse);
+
+          if (
+            isEditMode &&
+            itemResult.Status === 'Error' &&
+            itemResult.ErrorCode === 'DUPLICATE_TRANSACTION'
+          ) {
+            throw new Error(
+              'This item correction may already have been submitted. Please refresh and reopen the checkout before trying again.',
+            );
+          }
+
+          result = itemResult;
+
+          // Preserve the saved cart state to prevent duplicate item corrections on retry.
+          if (isEditMode && originalTransactionId) {
+            setEffectiveItemsByTransaction((prev) => ({
+              ...prev,
+              [originalTransactionId]: cartItems,
+            }));
+
+            setTransactionId(crypto.randomUUID());
+          }
+        }
+
+        // Update the resident independently, if changed.
+        if (hasResidentChanges) {
+          if (!originalTransactionId) {
+            throw new Error('Original checkout transaction ID is missing.');
+          }
+
+          const residentResponse = await updateCheckoutResident(
+            user,
+            originalTransactionId,
+            residentInfo.id,
+          );
+
+          result = validateCheckoutResponse(residentResponse);
+        }
       }
 
-      // Validate response structure
-      if (
-        !data.value ||
-        !Array.isArray(data.value) ||
-        data.value.length === 0
-      ) {
-        throw new Error(
-          'Invalid response format from server (missing result data)',
-        );
-      }
-
-      const result = data.value[0];
-
-      // Validate result has required fields
-      if (!result || typeof result !== 'object') {
-        throw new Error(
-          'Invalid response format from server (malformed result)',
-        );
+      if (!result) {
+        throw new Error('No response received from checkout operation.');
       }
 
       if (result.Status === 'Success') {
@@ -366,7 +493,11 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
           )}
 
           {categoryLimitExceeded && (
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+            <Stack
+              direction="row"
+              spacing={1}
+              sx={{ alignItems: 'flex-start' }}
+            >
               <Typography>Categories:</Typography>
               <Stack spacing={0.5}>
                 {categoryLimitErrors.map((c) => (
@@ -530,6 +661,17 @@ export const CheckoutDialog: React.FC<CheckoutDialogProps> = ({
               >
                 Add item
               </Button>
+              {isAdmin && (
+                <Button
+                  variant="text"
+                  onClick={onChangeResident}
+                  disabled={isProcessing}
+                  id="checkout-dialog-change-resident-btn"
+                  data-testid="checkout-dialog-change-resident-btn"
+                >
+                  Change Resident
+                </Button>
+              )}
               <Button
                 variant="contained"
                 color="primary"

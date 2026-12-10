@@ -23,6 +23,7 @@ const mockSetShowResults = vi.fn();
 const originalData: InventoryItem[] = [
     { id: 1, name: 'Item 1', type: 'General', quantity: 10, threshold: 2, description: 'Desc 1', category: 'Cat 1', status: 'Active', is_archived: false },
     { id: 2, name: 'Item 2', type: 'Welcome Basket', quantity: 5, threshold: 2, description: 'Desc 2', category: 'Cat 2', status: 'Active', is_archived: false },
+    { id: 3, name: 'Archived Item', type: 'General', quantity: 1, threshold: 2, description: 'Desc 3', category: 'Cat 1', status: 'Active', is_archived: true },
 ];
 
 const mockUser: ClientPrincipal = {
@@ -277,6 +278,23 @@ describe('AddItemModal', () => {
         await waitFor(() => {
             expect(screen.getByRole('option', { name: /Item 2/ })).toBeInTheDocument();
             expect(screen.queryByRole('option', { name: /Item 1/ })).not.toBeInTheDocument();
+        });
+    });
+
+    it('should not list archived items in autocomplete', async () => {
+        renderComponent();
+
+        const typeSelect = screen.getAllByRole('combobox')[0];
+        fireEvent.mouseDown(typeSelect);
+        await waitFor(() => {
+            fireEvent.click(screen.getByRole('option', { name: 'General' }));
+        });
+
+        const autocomplete = screen.getAllByRole('combobox')[1];
+        fireEvent.change(autocomplete, { target: { value: 'Item' } });
+        await waitFor(() => {
+            expect(screen.getByRole('option', { name: /Item 1/ })).toBeInTheDocument();
+            expect(screen.queryByRole('option', { name: /Archived Item/ })).not.toBeInTheDocument();
         });
     });
 

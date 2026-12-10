@@ -71,8 +71,10 @@ const AddItemModal = ({
   const nameSearch = useMemo(
     () =>
       formData.type
-        ? originalData.filter((item) =>
-            item.type.toLowerCase().includes(formData.type.toLowerCase()),
+        ? originalData.filter(
+            (item) =>
+              !item.is_archived &&
+              item.type.toLowerCase().includes(formData.type.toLowerCase()),
           )
         : [],
     [formData.type, originalData],

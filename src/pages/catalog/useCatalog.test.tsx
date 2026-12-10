@@ -4,10 +4,14 @@
  *  @copyright 2026 Digital Aid Seattle
  *
  */
-import { renderHook } from '@testing-library/react';
+import { renderHook, act } from '@testing-library/react';
 import { useCatalog } from './useCatalog';
 import { UserContext } from '../../components/contexts/UserContext';
+import { getCategorizedItems } from '../../services/itemsService';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+vi.mock('../../services/Items');
+vi.mock('../../services/itemsService');
 
 const dummyUser = {
   userId: '1',
@@ -53,5 +57,27 @@ describe('useCatalog hook', () => {
     expect(result.current.items).toEqual([]);
     expect(result.current.categories).toEqual([]);
     expect(result.current.error).toBeNull();
+  });
+
+  describe('updateItem', () => {
+    beforeEach(() => {
+      vi.mocked(getCategorizedItems).mockResolvedValue([]);
+    });
+
+    it('refreshes the checkout list when an item is archived', async () => {
+      const { result } = renderHook(() => useCatalog(), { wrapper });
+
+      await act(() => result.current.updateItem(1, { is_archived: true }));
+
+      expect(getCategorizedItems).toHaveBeenCalledWith(dummyUser, true);
+    });
+
+    it('does not refresh the checkout list for other edits', async () => {
+      const { result } = renderHook(() => useCatalog(), { wrapper });
+
+      await act(() => result.current.updateItem(1, { name: 'Soap' }));
+
+      expect(getCategorizedItems).not.toHaveBeenCalled();
+    });
   });
 });

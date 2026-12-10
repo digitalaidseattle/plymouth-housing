@@ -8,6 +8,7 @@ import { useState, useCallback, useContext } from 'react';
 import { UserContext } from '../../components/contexts/UserContext';
 import { AdminItem, CategoryItem } from '../../types/interfaces';
 import { getItems, createItem as createItemAPI, updateItem as updateItemAPI } from '../../services/Items';
+import { getCategorizedItems } from '../../services/itemsService';
 import { getCategories, createCategory as createCategoryAPI, updateCategory as updateCategoryAPI } from '../../services/Categories';
 
 export const useCatalog = () => {
@@ -64,6 +65,11 @@ export const useCatalog = () => {
       // eslint-disable-next-line @typescript-eslint/no-unused-vars
       const { category_name, ...updateData } = updates;
       await updateItemAPI(user, id, updateData);
+      if ('is_archived' in updateData) {
+        await getCategorizedItems(user, true).catch((error) => {
+          console.error('Error refreshing categorized items:', error);
+        });
+      }
       setItems((prev) =>
         prev.map((item) => {
           if (item.id === id) {
